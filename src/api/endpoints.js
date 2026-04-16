@@ -9,7 +9,8 @@ export const authAPI = {
 // Listings
 export const listingsAPI = {
     getAll: (params) => apiClient.get('/admin/listings', { params }),
-    approve: (id) => apiClient.put(`/admin/listings/${id}/approve`),
+    update: (id, data) => apiClient.put(`/admin/listings/${id}`, data),
+    approve: (id, data) => apiClient.put(`/admin/listings/${id}/approve`, data),
     reject: (id, data) => apiClient.put(`/admin/listings/${id}/reject`, data),
 }
 
@@ -19,7 +20,10 @@ export const usersAPI = {
     getDetail: (id) => apiClient.get(`/admin/users/${id}`),
     updateStatus: (id, data) => apiClient.put(`/admin/users/${id}/status`, data),
     updateRole: (id, data) => apiClient.put(`/admin/users/${id}/role`, data),
-    banUser: (id, data) => apiClient.delete(`/admin/users/${id}/ban`, { data }),
+    ban: (id, data) => apiClient.delete(`/admin/users/${id}/ban`, { data }),
+    createAdmin: (data) => apiClient.post('/admin/users/create-admin', data),
+    fetchCibil: (userId, data) => apiClient.post(`/admin/users/${userId}/cibil`, data),
+    getCibil: (userId) => apiClient.get(`/admin/users/${userId}/cibil`),
 }
 
 // KYC
@@ -63,11 +67,26 @@ export const reportsAPI = {
     getActivityLogs: (params) => apiClient.get('/admin/activity-logs', { params }),
 }
 
-// Public APIs
+// Leads
+export const leadsAPI = {
+    getAll: (params) => apiClient.get('/admin/leads', { params }),
+    getDetail: (id) => apiClient.get(`/admin/leads/${id}`),
+    updateStatus: (id, data) => apiClient.put(`/admin/leads/${id}/status`, data),
+}
+
+// Notifications
+export const notificationsAPI = {
+    getAll: (params) => apiClient.get('/admin/notifications', { params }),
+    getUnreadCount: () => apiClient.get('/admin/notifications/unread-count'),
+    markAsRead: (id) => apiClient.put(`/admin/notifications/${id}/read`),
+    markAllAsRead: () => apiClient.put('/admin/notifications/read-all'),
+}
+
+// Public APIs (read-only, used for fetching master data lists)
 export const publicAPI = {
-    getCategories: () => apiClient.get('/browse/categories'),
-    getBrands: (category) => apiClient.get(`/browse/brands`, { params: { category } }),
-    getModels: (brand) => apiClient.get(`/browse/models`, { params: { brand } }),
-    getCities: () => apiClient.get('/browse/cities'),
-    getAppConfig: () => apiClient.get('/browse/app-config'),
+    getCategories: () => apiClient.get('/app/categories'),
+    getBrands: (category) => apiClient.get('/app/brands', { params: { category: category || undefined } }),
+    getModels: (brand) => brand ? apiClient.get('/app/models', { params: { brand } }) : apiClient.get('/app/models-all'),
+    getCities: () => apiClient.get('/app/cities'),
+    getAppConfig: () => apiClient.get('/app/config'),
 }

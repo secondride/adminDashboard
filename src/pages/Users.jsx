@@ -17,9 +17,11 @@ import {
     DialogActions,
     Button,
     TextField,
+    Alert,
+    CircularProgress,
 } from '@mui/material'
 import { DataGrid } from '@mui/x-data-grid'
-import { Block, Person, Add } from '@mui/icons-material'
+import { Block, Add, ContentCopy } from '@mui/icons-material'
 import { usersAPI } from '../api/endpoints'
 import { formatDate, getStatusColor, capitalize } from '../utils/helpers'
 import { useUIStore } from '../store'
@@ -38,8 +40,10 @@ export default function Users() {
     const [selectedUser, setSelectedUser] = useState(null)
     const [dialogOpen, setDialogOpen] = useState(false)
     const [createAdminDialog, setCreateAdminDialog] = useState(false)
+    const [credentialsDialog, setCredentialsDialog] = useState(false)
     const [reason, setReason] = useState('')
-    const [newAdmin, setNewAdmin] = useState({ email: '', name: '' })
+    const [newAdmin, setNewAdmin] = useState({ email: '', name: '', role: 'admin' })
+    const [createdCredentials, setCreatedCredentials] = useState(null)
 
     const { data, isLoading } = useQuery(
         ['users', page + 1, pageSize, roleFilter, statusFilter],
@@ -61,6 +65,24 @@ export default function Users() {
         }
     )
 
+    const createAdminMutation = useMutation(
+        (data) => usersAPI.createAdmin(data),
+        {
+            onSuccess: (response) => {
+                showSnackbar('Admin user created successfully', 'success')
+                queryClient.invalidateQueries('users')
+                setCreateAdminDialog(false)
+                setNewAdmin({ email: '', name: '', role: 'admin' })
+                // Show credentials dialog
+                setCreatedCredentials(response.data)
+                setCredentialsDialog(true)
+            },
+            onError: (error) => {
+                showSnackbar(error.response?.data?.message || 'Failed to create admin user', 'error')
+            },
+        }
+    )
+
     const handleStatusChange = (user, status) => {
         setSelectedUser(user)
         if (status === USER_STATUS.SUSPENDED || status === USER_STATUS.BANNED) {
@@ -70,8 +92,27 @@ export default function Users() {
         }
     }
 
+    const handleCreateAdmin = () => {
+        if (!newAdmin.email || !newAdmin.name) return
+        createAdminMutation.mutate(newAdmin)
+    }
+
+    const copyToClipboard = (text) => {
+        navigator.clipboard.writeText(text)
+        showSnackbar('Copied to clipboard', 'success')
+    }
+
     const columns = [
-        { field: '_id', headerName: 'ID', width: 100 },
+        {
+            field: '_id',
+            headerName: 'ID',
+            width: 100,
+            renderCell: (params) => (
+                <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>
+                    {params.value?.slice(-8)}
+                </Typography>
+            ),
+        },
         {
             field: 'profile',
             headerName: 'Name',
@@ -80,7 +121,7 @@ export default function Users() {
             renderCell: (params) => (
                 <Box>
                     <Typography variant="body2" fontWeight={600}>
-                        {params.row.profile?.name}
+                        {params.row.profile?.name || '-'}
                     </Typography>
                     <Typography variant="caption" color="textSecondary">
                         {params.row.email}
@@ -89,11 +130,22 @@ export default function Users() {
             ),
         },
         {
+            field: 'phone',
+            headerName: 'Phone',
+            width: 130,
+            renderCell: (params) => params.value || '-',
+        },
+        {
             field: 'role',
             headerName: 'Role',
             width: 120,
             renderCell: (params) => (
-                <Chip label={capitalize(params.value)} size="small" variant="outlined" />
+                <Chip
+                    label={capitalize(params.value)}
+                    size="small"
+                    variant="outlined"
+                    color={params.value === 'superadmin' ? 'error' : params.value === 'admin' ? 'primary' : 'default'}
+                />
             ),
         },
         {
@@ -117,10 +169,9 @@ export default function Users() {
         {
             field: 'actions',
             headerName: 'Actions',
-            width: 150,
+            width: 100,
             sortable: false,
             renderCell: (params) => {
-                // Only superadmin can manage users
                 if (!permissions.canManageUsers) return null
 
                 return (
@@ -172,6 +223,7 @@ export default function Users() {
                             <MenuItem value={USER_ROLES.BUYER}>Buyer</MenuItem>
                             <MenuItem value={USER_ROLES.SELLER}>Seller</MenuItem>
                             <MenuItem value={USER_ROLES.ADMIN}>Admin</MenuItem>
+                            <MenuItem value={USER_ROLES.SUPERADMIN}>SuperAdmin</MenuItem>
                         </Select>
                     </FormControl>
                     <FormControl size="small" sx={{ minWidth: 150 }}>
@@ -186,7 +238,7 @@ export default function Users() {
                 </Box>
             </Box>
 
-            <Paper>
+            <Paper sx={{ p: 0 }}>
                 <DataGrid
                     rows={data?.data?.users || []}
                     columns={columns}
@@ -202,6 +254,11 @@ export default function Users() {
                     pageSizeOptions={[10, 25, 50]}
                     autoHeight
                     disableRowSelectionOnClick
+                    sx={{
+                        '& .MuiDataGrid-cell:focus': {
+                            outline: 'none',
+                        },
+                    }}
                 />
             </Paper>
 
@@ -244,10 +301,10 @@ export default function Users() {
             {/* Create Admin Dialog */}
             <Dialog open={createAdminDialog} onClose={() => setCreateAdminDialog(false)}>
                 <DialogTitle>Create New Admin</DialogTitle>
-                <DialogContent sx={{ minWidth: 400 }}>
-                    <Typography variant="body2" color="textSecondary" paragraph>
-                        Create a new admin account (SuperAdmin only)
-                    </Typography>
+                <DialogContent sx={{ minWidth: 450 }}>
+                    <Alert severity="info" sx={{ mb: 2 }}>
+                        A secure password will be auto-generated for the new admin.
+                    </Alert>
                     <TextField
                         fullWidth
                         label="Email"
@@ -255,7 +312,7 @@ export default function Users() {
                         value={newAdmin.email}
                         onChange={(e) => setNewAdmin({ ...newAdmin, email: e.target.value })}
                         required
-                        sx={{ mt: 2, mb: 2 }}
+                        sx={{ mb: 2 }}
                     />
                     <TextField
                         fullWidth
@@ -263,23 +320,86 @@ export default function Users() {
                         value={newAdmin.name}
                         onChange={(e) => setNewAdmin({ ...newAdmin, name: e.target.value })}
                         required
+                        sx={{ mb: 2 }}
                     />
-                    <Typography variant="caption" color="textSecondary" sx={{ mt: 2, display: 'block' }}>
-                        Note: Admin will need to set up their password via Firebase authentication
-                    </Typography>
+                    <FormControl fullWidth>
+                        <InputLabel>Role</InputLabel>
+                        <Select
+                            value={newAdmin.role}
+                            label="Role"
+                            onChange={(e) => setNewAdmin({ ...newAdmin, role: e.target.value })}
+                        >
+                            <MenuItem value="admin">Admin</MenuItem>
+                            <MenuItem value="superadmin">SuperAdmin</MenuItem>
+                        </Select>
+                    </FormControl>
                 </DialogContent>
                 <DialogActions>
-                    <Button onClick={() => setCreateAdminDialog(false)}>Cancel</Button>
+                    <Button onClick={() => setCreateAdminDialog(false)} disabled={createAdminMutation.isLoading}>
+                        Cancel
+                    </Button>
                     <Button
                         variant="contained"
-                        disabled={!newAdmin.email || !newAdmin.name}
+                        disabled={!newAdmin.email || !newAdmin.name || createAdminMutation.isLoading}
+                        onClick={handleCreateAdmin}
+                    >
+                        {createAdminMutation.isLoading ? <CircularProgress size={20} /> : 'Create Admin'}
+                    </Button>
+                </DialogActions>
+            </Dialog>
+
+            {/* Credentials Dialog */}
+            <Dialog open={credentialsDialog} onClose={() => setCredentialsDialog(false)} maxWidth="sm" fullWidth>
+                <DialogTitle sx={{ bgcolor: 'success.main', color: 'white' }}>
+                    🎉 Admin Created Successfully
+                </DialogTitle>
+                <DialogContent sx={{ pt: 3 }}>
+                    <Alert severity="warning" sx={{ mb: 3 }}>
+                        <strong>Important:</strong> Save these credentials now! The password cannot be recovered after closing this dialog.
+                    </Alert>
+
+                    <Box sx={{ bgcolor: 'grey.100', p: 2, borderRadius: 2, mb: 2 }}>
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
+                            <Typography variant="caption" color="textSecondary">Email</Typography>
+                            <IconButton size="small" onClick={() => copyToClipboard(createdCredentials?.email)}>
+                                <ContentCopy fontSize="small" />
+                            </IconButton>
+                        </Box>
+                        <Typography fontWeight={600} sx={{ fontFamily: 'monospace' }}>
+                            {createdCredentials?.email}
+                        </Typography>
+                    </Box>
+
+                    <Box sx={{ bgcolor: 'grey.100', p: 2, borderRadius: 2, mb: 2 }}>
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
+                            <Typography variant="caption" color="textSecondary">Password</Typography>
+                            <IconButton size="small" onClick={() => copyToClipboard(createdCredentials?.password)}>
+                                <ContentCopy fontSize="small" />
+                            </IconButton>
+                        </Box>
+                        <Typography fontWeight={600} sx={{ fontFamily: 'monospace', fontSize: 18 }}>
+                            {createdCredentials?.password}
+                        </Typography>
+                    </Box>
+
+                    <Box sx={{ bgcolor: 'grey.100', p: 2, borderRadius: 2 }}>
+                        <Typography variant="caption" color="textSecondary">Role</Typography>
+                        <Typography fontWeight={600}>
+                            {capitalize(createdCredentials?.role)}
+                        </Typography>
+                    </Box>
+                </DialogContent>
+                <DialogActions>
+                    <Button
+                        variant="contained"
                         onClick={() => {
-                            showSnackbar('Admin creation feature requires backend implementation', 'info')
-                            setCreateAdminDialog(false)
-                            setNewAdmin({ email: '', name: '' })
+                            copyToClipboard(`Email: ${createdCredentials?.email}\nPassword: ${createdCredentials?.password}`)
                         }}
                     >
-                        Create Admin
+                        Copy All
+                    </Button>
+                    <Button onClick={() => setCredentialsDialog(false)}>
+                        Close
                     </Button>
                 </DialogActions>
             </Dialog>

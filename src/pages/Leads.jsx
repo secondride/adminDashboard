@@ -1,0 +1,853 @@
+import { useState } from 'react'
+import { useQuery, useMutation, useQueryClient } from 'react-query'
+import {
+    Box,
+    Typography,
+    Paper,
+    Chip,
+    Dialog,
+    DialogTitle,
+    DialogContent,
+    DialogActions,
+    TextField,
+    FormControl,
+    InputLabel,
+    Select,
+    MenuItem,
+    CircularProgress,
+    IconButton,
+    Tooltip,
+    Button,
+    Card,
+    CardContent,
+    Grid,
+    Avatar,
+    Divider,
+} from '@mui/material'
+import { DataGrid } from '@mui/x-data-grid'
+import {
+    Phone,
+    Email,
+    CheckCircle,
+    Visibility,
+    DirectionsCar,
+    Person,
+    AccessTime,
+    VerifiedUser,
+    Warning,
+    Assessment,
+    ReceiptLong,
+    AssignmentInd,
+} from '@mui/icons-material'
+import { leadsAPI, usersAPI } from '../api/endpoints'
+import { formatDate, formatCurrency, capitalize } from '../utils/helpers'
+import { useUIStore } from '../store'
+
+const LEAD_STATUS = {
+    NEW: 'new',
+    CONTACTED: 'contacted',
+    CLOSED: 'closed',
+}
+
+const getStatusColor = (status) => {
+    switch (status) {
+        case LEAD_STATUS.NEW:
+            return 'warning'
+        case LEAD_STATUS.CONTACTED:
+            return 'success'
+        case LEAD_STATUS.CLOSED:
+            return 'default'
+        default:
+            return 'default'
+    }
+}
+
+const getPanStatusProps = (status) => {
+    switch (status) {
+        case 'verified':
+            return { label: 'Verified', color: 'success', icon: <VerifiedUser sx={{ fontSize: 14 }} /> }
+        case 'failed':
+            return { label: 'Failed', color: 'error', icon: <Warning sx={{ fontSize: 14 }} /> }
+        case 'pending':
+            return { label: 'Pending', color: 'warning', icon: null }
+        case 'skipped':
+            return { label: 'Skipped', color: 'default', icon: null }
+        default:
+            return { label: 'Pending', color: 'warning', icon: null }
+    }
+}
+
+export default function Leads() {
+    const queryClient = useQueryClient()
+    const { showSnackbar } = useUIStore()
+
+    const [page, setPage] = useState(0)
+    const [pageSize, setPageSize] = useState(10)
+    const [statusFilter, setStatusFilter] = useState('')
+    const [selectedLead, setSelectedLead] = useState(null)
+    const [detailDialogOpen, setDetailDialogOpen] = useState(false)
+    const [statusDialogOpen, setStatusDialogOpen] = useState(false)
+    const [panDialogOpen, setPanDialogOpen] = useState(false)
+    const [manualPan, setManualPan] = useState('')
+    const [newStatus, setNewStatus] = useState('')
+    const [statusNotes, setStatusNotes] = useState('')
+
+    const { data, isLoading } = useQuery(
+        ['leads', page + 1, pageSize, statusFilter],
+        () => leadsAPI.getAll({ status: statusFilter, page: page + 1, limit: pageSize })
+    )
+
+    const updateStatusMutation = useMutation(
+        ({ id, status, notes }) => leadsAPI.updateStatus(id, { status, notes }),
+        {
+            onSuccess: () => {
+                showSnackbar('Lead status updated successfully', 'success')
+                queryClient.invalidateQueries('leads')
+                setStatusDialogOpen(false)
+                setNewStatus('')
+                setStatusNotes('')
+            },
+            onError: (error) => {
+                showSnackbar(error.message || 'Failed to update lead status', 'error')
+            },
+        }
+    )
+
+    const fetchCibilMutation = useMutation(
+        ({ userId, pan }) => usersAPI.fetchCibil(userId, { pan }),
+        {
+            onSuccess: (data) => {
+                showSnackbar(`CIBIL Report fetched! Score: ${data.data.score}`, 'success')
+                queryClient.invalidateQueries('leads')
+                queryClient.invalidateQueries(['cibil', selectedLead?.buyerId?._id])
+                setPanDialogOpen(false)
+                setManualPan('')
+            },
+            onError: (error) => {
+                showSnackbar(error.message || 'Failed to fetch CIBIL report', 'error')
+            },
+        }
+    )
+
+    const { data: cibilData, isLoading: isCibilLoading } = useQuery(
+        ['cibil', selectedLead?.buyerId?._id],
+        () => usersAPI.getCibil(selectedLead.buyerId._id),
+        {
+            enabled: !!selectedLead?.buyerId?._id && detailDialogOpen,
+            retry: false,
+        }
+    )
+
+    const handleFetchCibil = (userId, panFromProfile) => {
+        if (panFromProfile && panFromProfile.length === 10) {
+            fetchCibilMutation.mutate({ userId })
+        } else {
+            setPanDialogOpen(true)
+        }
+    }
+
+    const handleConfirmManualPan = () => {
+        if (!/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/i.test(manualPan)) {
+            showSnackbar('Please enter a valid 10-digit PAN', 'error')
+            return
+        }
+        fetchCibilMutation.mutate({
+            userId: selectedLead?.buyerId?._id,
+            pan: manualPan
+        })
+    }
+
+    const handleViewDetail = (lead) => {
+        setSelectedLead(lead)
+        setDetailDialogOpen(true)
+    }
+
+    const handleOpenStatusDialog = (lead) => {
+        setSelectedLead(lead)
+        setNewStatus(lead.status)
+        setStatusDialogOpen(true)
+    }
+
+    const handleUpdateStatus = () => {
+        if (!newStatus) return
+        updateStatusMutation.mutate({
+            id: selectedLead._id,
+            status: newStatus,
+            notes: statusNotes,
+        })
+    }
+
+    const columns = [
+        {
+            field: '_id',
+            headerName: 'ID',
+            width: 100,
+            renderCell: (params) => (
+                <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>
+                    {params.value?.slice(-8)}
+                </Typography>
+            ),
+        },
+        {
+            field: 'buyer',
+            headerName: 'Buyer',
+            flex: 1,
+            minWidth: 180,
+            renderCell: (params) => (
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                    <Avatar sx={{ width: 32, height: 32, bgcolor: 'primary.main' }}>
+                        {params.row.buyerId?.profile?.name?.charAt(0) || 'B'}
+                    </Avatar>
+                    <Box>
+                        <Typography variant="body2" fontWeight={500}>
+                            {params.row.buyerId?.profile?.name || 'N/A'}
+                        </Typography>
+                        <Typography variant="caption" color="textSecondary">
+                            {params.row.buyerId?.phone
+                                ? (params.row.buyerId.phone.startsWith('+') ? '' : '+91 ') +
+                                params.row.buyerId.phone.replace(/^\+91\s?/, '').replace(/(\d{5})(\d{5})/, '$1 $2')
+                                : ''}
+                        </Typography>
+                    </Box>
+                </Box>
+            ),
+        },
+        {
+            field: 'vehicle',
+            headerName: 'Vehicle',
+            flex: 1,
+            minWidth: 180,
+            renderCell: (params) => {
+                const listing = params.row.listingId
+                return (
+                    <Box>
+                        <Typography variant="body2" fontWeight={500}>
+                            {listing?.vehicle?.brand} {listing?.vehicle?.model}
+                        </Typography>
+                        <Typography variant="caption" color="textSecondary">
+                            {formatCurrency(listing?.pricing?.askingPrice)}
+                        </Typography>
+                    </Box>
+                )
+            },
+        },
+        {
+            field: 'seller',
+            headerName: 'Seller',
+            width: 150,
+            renderCell: (params) => (
+                <Typography variant="body2">
+                    {params.row.sellerId?.profile?.name || params.row.sellerId?.phone || 'N/A'}
+                </Typography>
+            ),
+        },
+        {
+            field: 'type',
+            headerName: 'Type',
+            width: 120,
+            renderCell: (params) => (
+                <Chip
+                    label={capitalize(params.value?.replace('_', ' ') || 'N/A')}
+                    size="small"
+                    variant="outlined"
+                    sx={{ fontWeight: 500, borderRadius: '6px', bgcolor: 'rgba(0,0,0,0.03)', border: '1px solid rgba(0,0,0,0.1)' }}
+                />
+            ),
+        },
+        {
+            field: 'status',
+            headerName: 'Status',
+            width: 120,
+            renderCell: (params) => (
+                <Chip
+                    label={capitalize(params.value)}
+                    color={getStatusColor(params.value)}
+                    size="small"
+                    variant="outlined"
+                    sx={{ fontWeight: 600, borderRadius: '6px', textTransform: 'uppercase', fontSize: '10px', letterSpacing: '0.5px' }}
+                />
+            ),
+        },
+        {
+            field: 'createdAt',
+            headerName: 'Created',
+            width: 130,
+            renderCell: (params) => formatDate(params.value),
+        },
+        {
+            field: 'panVerification',
+            headerName: 'PAN Status',
+            width: 130,
+            renderCell: (params) => {
+                const panStatus = params.row.panVerification?.status || 'pending'
+                const props = getPanStatusProps(panStatus)
+                return (
+                    <Chip
+                        label={props.label}
+                        color={props.color}
+                        size="small"
+                        icon={props.icon}
+                        variant="outlined"
+                        sx={{ fontWeight: 500, borderRadius: '6px' }}
+                    />
+                )
+            },
+        },
+        {
+            field: 'actions',
+            headerName: 'Actions',
+            width: 120,
+            sortable: false,
+            renderCell: (params) => (
+                <Box sx={{ display: 'flex', gap: 0.5 }}>
+                    <Tooltip title="View Details">
+                        <IconButton
+                            size="small"
+                            color="primary"
+                            onClick={() => handleViewDetail(params.row)}
+                        >
+                            <Visibility fontSize="small" />
+                        </IconButton>
+                    </Tooltip>
+                    <Tooltip title="Update Status">
+                        <IconButton
+                            size="small"
+                            color="success"
+                            onClick={() => handleOpenStatusDialog(params.row)}
+                        >
+                            <CheckCircle fontSize="small" />
+                        </IconButton>
+                    </Tooltip>
+                    <Tooltip title="Check CIBIL Score">
+                        <IconButton
+                            size="small"
+                            color="warning"
+                            onClick={() => {
+                                setSelectedLead(params.row)
+                                handleFetchCibil(params.row.buyerId?._id, params.row.buyerId?.sellerProfile?.kycDocuments?.pan?.panNumber)
+                            }}
+                            disabled={fetchCibilMutation.isLoading && selectedLead?.buyerId?._id === params.row.buyerId?._id}
+                        >
+                            {fetchCibilMutation.isLoading && selectedLead?.buyerId?._id === params.row.buyerId?._id ? (
+                                <CircularProgress size={16} color="inherit" />
+                            ) : (
+                                <Assessment fontSize="small" />
+                            )}
+                        </IconButton>
+                    </Tooltip>
+                </Box>
+            ),
+        },
+    ]
+
+    return (
+        <Box>
+            <Box sx={{ mb: 3, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <Box>
+                    <Typography variant="h4" fontWeight={700} gutterBottom>
+                        Leads & Callbacks
+                    </Typography>
+                    <Typography color="textSecondary">
+                        Manage buyer callback requests and interests
+                    </Typography>
+                </Box>
+                <FormControl size="small" sx={{ minWidth: 180 }}>
+                    <InputLabel>Status Filter</InputLabel>
+                    <Select
+                        value={statusFilter}
+                        label="Status Filter"
+                        onChange={(e) => setStatusFilter(e.target.value)}
+                    >
+                        <MenuItem value="">All</MenuItem>
+                        <MenuItem value={LEAD_STATUS.NEW}>New</MenuItem>
+                        <MenuItem value={LEAD_STATUS.CONTACTED}>Contacted</MenuItem>
+                        <MenuItem value={LEAD_STATUS.CLOSED}>Closed</MenuItem>
+                    </Select>
+                </FormControl>
+            </Box>
+
+            {/* Stats Cards */}
+            <Grid container spacing={2} sx={{ mb: 3 }}>
+                <Grid item xs={12} sm={4}>
+                    <Card>
+                        <CardContent sx={{ py: 2 }}>
+                            <Typography color="warning.main" fontWeight={600}>
+                                New Leads
+                            </Typography>
+                            <Typography variant="h4" fontWeight={700}>
+                                {data?.data?.leads?.filter(l => l.status === 'new').length || 0}
+                            </Typography>
+                        </CardContent>
+                    </Card>
+                </Grid>
+                <Grid item xs={12} sm={4}>
+                    <Card>
+                        <CardContent sx={{ py: 2 }}>
+                            <Typography color="success.main" fontWeight={600}>
+                                Contacted
+                            </Typography>
+                            <Typography variant="h4" fontWeight={700}>
+                                {data?.data?.leads?.filter(l => l.status === 'contacted').length || 0}
+                            </Typography>
+                        </CardContent>
+                    </Card>
+                </Grid>
+                <Grid item xs={12} sm={4}>
+                    <Card>
+                        <CardContent sx={{ py: 2 }}>
+                            <Typography color="textSecondary" fontWeight={600}>
+                                Total Leads
+                            </Typography>
+                            <Typography variant="h4" fontWeight={700}>
+                                {data?.data?.pagination?.total || 0}
+                            </Typography>
+                        </CardContent>
+                    </Card>
+                </Grid>
+            </Grid>
+
+            <Paper sx={{ p: 0 }}>
+                <DataGrid
+                    rows={data?.data?.leads || []}
+                    columns={columns}
+                    getRowId={(row) => row._id}
+                    paginationModel={{ page, pageSize }}
+                    onPaginationModelChange={(model) => {
+                        setPage(model.page)
+                        setPageSize(model.pageSize)
+                    }}
+                    rowCount={data?.data?.pagination?.total || 0}
+                    paginationMode="server"
+                    loading={isLoading}
+                    pageSizeOptions={[10, 25, 50]}
+                    autoHeight
+                    rowHeight={72}
+                    disableRowSelectionOnClick
+                    sx={{
+                        '& .MuiDataGrid-cell:focus': {
+                            outline: 'none',
+                        },
+                        '& .MuiDataGrid-cell': {
+                            display: 'flex',
+                            alignItems: 'center',
+                            overflow: 'visible',
+                        },
+                        '& .MuiDataGrid-row': {
+                            minHeight: '65px !important',
+                        },
+                    }}
+                />
+            </Paper>
+
+            {/* Lead Detail Dialog */}
+            <Dialog
+                open={detailDialogOpen}
+                onClose={() => setDetailDialogOpen(false)}
+                maxWidth="sm"
+                fullWidth
+            >
+                <DialogTitle sx={{ pb: 1 }}>
+                    Lead Details
+                </DialogTitle>
+                <DialogContent>
+                    {selectedLead && (
+                        <Box sx={{ pt: 1 }}>
+                            {/* Buyer Info */}
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 3 }}>
+                                <Avatar sx={{ width: 48, height: 48, bgcolor: 'primary.main' }}>
+                                    <Person />
+                                </Avatar>
+                                <Box>
+                                    <Typography fontWeight={600}>
+                                        {selectedLead.buyerId?.profile?.name || 'Buyer'}
+                                    </Typography>
+                                    <Box sx={{ display: 'flex', gap: 2, mt: 0.5 }}>
+                                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                                            <Phone fontSize="small" color="action" />
+                                            <Typography variant="body2">
+                                                {selectedLead.buyerId?.phone}
+                                            </Typography>
+                                        </Box>
+                                        {selectedLead.buyerId?.email && (
+                                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                                                <Email fontSize="small" color="action" />
+                                                <Typography variant="body2">
+                                                    {selectedLead.buyerId?.email}
+                                                </Typography>
+                                            </Box>
+                                        )}
+                                    </Box>
+                                </Box>
+                            </Box>
+
+                            <Divider sx={{ my: 2 }} />
+
+                            {/* Vehicle Info */}
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 3 }}>
+                                <Avatar sx={{ width: 48, height: 48, bgcolor: 'secondary.main' }}>
+                                    <DirectionsCar />
+                                </Avatar>
+                                <Box>
+                                    <Typography fontWeight={600}>
+                                        {selectedLead.listingId?.vehicle?.brand} {selectedLead.listingId?.vehicle?.model}
+                                    </Typography>
+                                    <Typography variant="body2" color="textSecondary">
+                                        {formatCurrency(selectedLead.listingId?.pricing?.askingPrice)} •{' '}
+                                        {selectedLead.listingId?.vehicle?.year}
+                                    </Typography>
+                                </Box>
+                            </Box>
+
+                            <Divider sx={{ my: 2 }} />
+
+                            {/* Status & Time */}
+                            <Grid container spacing={2}>
+                                <Grid item xs={6}>
+                                    <Typography variant="caption" color="textSecondary">
+                                        Status
+                                    </Typography>
+                                    <Box sx={{ mt: 0.5 }}>
+                                        <Chip
+                                            label={capitalize(selectedLead.status)}
+                                            color={getStatusColor(selectedLead.status)}
+                                            size="small"
+                                        />
+                                    </Box>
+                                </Grid>
+                                <Grid item xs={6}>
+                                    <Typography variant="caption" color="textSecondary">
+                                        Request Type
+                                    </Typography>
+                                    <Typography fontWeight={500} sx={{ mt: 0.5 }}>
+                                        {capitalize(selectedLead.type?.replace('_', ' '))}
+                                    </Typography>
+                                </Grid>
+                                <Grid item xs={6}>
+                                    <Typography variant="caption" color="textSecondary">
+                                        Created
+                                    </Typography>
+                                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.5 }}>
+                                        <AccessTime fontSize="small" color="action" />
+                                        <Typography variant="body2">
+                                            {formatDate(selectedLead.createdAt)}
+                                        </Typography>
+                                    </Box>
+                                </Grid>
+                                <Grid item xs={6}>
+                                    <Typography variant="caption" color="textSecondary">
+                                        Seller
+                                    </Typography>
+                                    <Typography fontWeight={500} sx={{ mt: 0.5 }}>
+                                        {selectedLead.sellerId?.profile?.name || selectedLead.sellerId?.phone}
+                                    </Typography>
+                                </Grid>
+                            </Grid>
+
+                            {/* PAN Verification Details */}
+                            {selectedLead.panVerification && (
+                                <>
+                                    <Divider sx={{ my: 2 }} />
+                                    <Typography variant="caption" color="textSecondary" fontWeight={600}>
+                                        PAN Verification
+                                    </Typography>
+                                    <Grid container spacing={2} sx={{ mt: 0.5 }}>
+                                        <Grid item xs={6}>
+                                            <Typography variant="caption" color="textSecondary">
+                                                Status
+                                            </Typography>
+                                            <Box sx={{ mt: 0.5 }}>
+                                                {(() => {
+                                                    const props = getPanStatusProps(selectedLead.panVerification?.status)
+                                                    return (
+                                                        <Chip
+                                                            label={props.label}
+                                                            color={props.color}
+                                                            size="small"
+                                                            icon={props.icon}
+                                                        />
+                                                    )
+                                                })()}
+                                            </Box>
+                                        </Grid>
+                                        {selectedLead.panVerification?.holderName && (
+                                            <Grid item xs={6}>
+                                                <Typography variant="caption" color="textSecondary">
+                                                    PAN Holder
+                                                </Typography>
+                                                <Typography fontWeight={500} sx={{ mt: 0.5 }}>
+                                                    {selectedLead.panVerification.holderName}
+                                                </Typography>
+                                            </Grid>
+                                        )}
+                                        {selectedLead.panVerification?.panLast4 && (
+                                            <Grid item xs={6}>
+                                                <Typography variant="caption" color="textSecondary">
+                                                    PAN (Last 4)
+                                                </Typography>
+                                                <Typography fontWeight={500} sx={{ mt: 0.5, fontFamily: 'monospace' }}>
+                                                    XXXXXX{selectedLead.panVerification.panLast4}
+                                                </Typography>
+                                            </Grid>
+                                        )}
+                                        {selectedLead.panVerification?.verifiedAt && (
+                                            <Grid item xs={6}>
+                                                <Typography variant="caption" color="textSecondary">
+                                                    Verified At
+                                                </Typography>
+                                                <Typography variant="body2" sx={{ mt: 0.5 }}>
+                                                    {formatDate(selectedLead.panVerification.verifiedAt)}
+                                                </Typography>
+                                            </Grid>
+                                        )}
+                                    </Grid>
+                                </>
+                            )}
+
+                            {selectedLead.message && (
+                                <>
+                                    <Divider sx={{ my: 2 }} />
+                                    <Typography variant="caption" color="textSecondary">
+                                        Message from Buyer
+                                    </Typography>
+                                    <Typography sx={{ mt: 0.5, p: 1.5, bgcolor: 'grey.50', borderRadius: 1 }}>
+                                        {selectedLead.message}
+                                    </Typography>
+                                </>
+                            )}
+
+                            {/* Seller KYC Verification */}
+                            <Divider sx={{ my: 2 }} />
+                            <Typography variant="caption" color="textSecondary" fontWeight={600}>
+                                Seller KYC Verification
+                            </Typography>
+                            <Box sx={{ display: 'flex', gap: 1, mt: 1, flexWrap: 'wrap' }}>
+                                {(() => {
+                                    const seller = selectedLead.sellerId
+                                    const panDoc = seller?.sellerProfile?.kycDocuments?.pan
+                                    const aadhaarDoc = seller?.sellerProfile?.kycDocuments?.aadhaar
+                                    return (
+                                        <>
+                                            <Chip
+                                                icon={panDoc?.verified ? <VerifiedUser sx={{ fontSize: 16 }} /> : <Warning sx={{ fontSize: 16 }} />}
+                                                label={panDoc?.verified ? 'PAN Verified' : 'PAN Not Verified'}
+                                                color={panDoc?.verified ? 'success' : 'warning'}
+                                                variant="outlined"
+                                                size="small"
+                                            />
+                                            <Chip
+                                                icon={aadhaarDoc?.verified ? <VerifiedUser sx={{ fontSize: 16 }} /> : <Warning sx={{ fontSize: 16 }} />}
+                                                label={aadhaarDoc?.verified ? 'Aadhaar Verified' : 'Aadhaar Not Verified'}
+                                                color={aadhaarDoc?.verified ? 'success' : 'warning'}
+                                                variant="outlined"
+                                                size="small"
+                                            />
+                                        </>
+                                    )
+                                })()}
+                            </Box>
+
+                            {/* Buyer PAN from User Profile */}
+                            {selectedLead.buyerId?.buyerProfile?.panVerification && (
+                                <>
+                                    <Divider sx={{ my: 2 }} />
+                                    <Typography variant="caption" color="textSecondary" fontWeight={600}>
+                                        Buyer PAN (User Profile)
+                                    </Typography>
+                                    <Box sx={{ display: 'flex', gap: 1, mt: 1, alignItems: 'center' }}>
+                                        <Chip
+                                            icon={selectedLead.buyerId.buyerProfile.panVerification.verified ? <VerifiedUser sx={{ fontSize: 16 }} /> : <Warning sx={{ fontSize: 16 }} />}
+                                            label={selectedLead.buyerId.buyerProfile.panVerification.verified ? 'PAN Verified' : 'PAN Not Verified'}
+                                            color={selectedLead.buyerId.buyerProfile.panVerification.verified ? 'success' : 'warning'}
+                                            variant="outlined"
+                                            size="small"
+                                        />
+                                        {selectedLead.buyerId.buyerProfile.panVerification.holderName && (
+                                            <Typography variant="body2" color="textSecondary">
+                                                {selectedLead.buyerId.buyerProfile.panVerification.holderName}
+                                            </Typography>
+                                        )}
+                                    </Box>
+                                </>
+                            )}
+
+                            {/* CIBIL Score & Report */}
+                            <Divider sx={{ my: 2 }} />
+                            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
+                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                    <AssignmentInd sx={{ fontSize: 16, color: 'text.secondary' }} />
+                                    <Typography variant="caption" color="textSecondary" fontWeight={600}>
+                                        CIBIL Credit Report
+                                    </Typography>
+                                </Box>
+                                {!cibilData?.data?.report && (
+                                    <Button
+                                        size="small"
+                                        startIcon={<Assessment fontSize="small" />}
+                                        onClick={() => handleFetchCibil(selectedLead.buyerId?._id, selectedLead.buyerId?.sellerProfile?.kycDocuments?.pan?.panNumber)}
+                                        disabled={fetchCibilMutation.isLoading}
+                                    >
+                                        Check Now
+                                    </Button>
+                                )}
+                            </Box>
+
+                            {isCibilLoading ? (
+                                <Box sx={{ display: 'flex', justifyContent: 'center', p: 2 }}>
+                                    <CircularProgress size={24} />
+                                </Box>
+                            ) : cibilData?.data?.report ? (
+                                <Box sx={{ bgcolor: 'rgba(255, 152, 0, 0.04)', p: 1.5, borderRadius: 1, border: '1px solid rgba(255, 152, 0, 0.1)' }}>
+                                    <Grid container spacing={2}>
+                                        <Grid item xs={4}>
+                                            <Typography variant="caption" color="textSecondary">Score</Typography>
+                                            <Typography variant="h6" color="warning.dark" fontWeight={700}>
+                                                {cibilData.data.report.creditScore}
+                                            </Typography>
+                                        </Grid>
+                                        <Grid item xs={8}>
+                                            <Typography variant="caption" color="textSecondary">Fetched On</Typography>
+                                            <Typography variant="body2" fontWeight={500}>
+                                                {formatDate(cibilData.data.report.fetchedAt)}
+                                            </Typography>
+                                        </Grid>
+                                    </Grid>
+
+                                    <Divider sx={{ my: 1.5, borderStyle: 'dashed' }} />
+
+                                    <Typography variant="caption" color="textSecondary" sx={{ mb: 1, display: 'block' }}>
+                                        Report Summary
+                                    </Typography>
+
+                                    <Grid container spacing={1}>
+                                        <Grid item xs={6}>
+                                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                                <ReceiptLong sx={{ fontSize: 16, color: 'text.secondary' }} />
+                                                <Typography variant="body2">
+                                                    {cibilData.data.report.reportData?.[0]?.accounts?.length || 0} Accounts
+                                                </Typography>
+                                            </Box>
+                                        </Grid>
+                                        <Grid item xs={6}>
+                                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                                <AccessTime sx={{ fontSize: 16, color: 'text.secondary' }} />
+                                                <Typography variant="body2">
+                                                    {cibilData.data.report.reportData?.[0]?.enquiries?.length || 0} Enquiries
+                                                </Typography>
+                                            </Box>
+                                        </Grid>
+                                    </Grid>
+
+                                    {cibilData.data.report.reportData?.[0]?.accounts?.length > 0 && (
+                                        <Box sx={{ mt: 1.5 }}>
+                                            <Typography variant="caption" color="textSecondary">Latest Account</Typography>
+                                            <Typography variant="body2" noWrap>
+                                                {cibilData.data.report.reportData[0].accounts[0].memberShortName} - {formatCurrency(cibilData.data.report.reportData[0].accounts[0].currentBalance)} bal
+                                            </Typography>
+                                        </Box>
+                                    )}
+                                </Box>
+                            ) : (
+                                <Typography variant="body2" color="textSecondary" sx={{ fontStyle: 'italic', textAlign: 'center', py: 1 }}>
+                                    No credit report available for this user.
+                                </Typography>
+                            )}
+                        </Box>
+                    )}
+                </DialogContent>
+                <DialogActions>
+                    <Button onClick={() => setDetailDialogOpen(false)}>
+                        Close
+                    </Button>
+                    <Button
+                        variant="contained"
+                        onClick={() => {
+                            setDetailDialogOpen(false)
+                            handleOpenStatusDialog(selectedLead)
+                        }}
+                    >
+                        Update Status
+                    </Button>
+                </DialogActions>
+            </Dialog>
+
+            {/* Update Status Dialog */}
+            <Dialog
+                open={statusDialogOpen}
+                onClose={() => setStatusDialogOpen(false)}
+            >
+                <DialogTitle>Update Lead Status</DialogTitle>
+                <DialogContent sx={{ minWidth: 400 }}>
+                    <FormControl fullWidth sx={{ mt: 2, mb: 2 }}>
+                        <InputLabel>Status</InputLabel>
+                        <Select
+                            value={newStatus}
+                            label="Status"
+                            onChange={(e) => setNewStatus(e.target.value)}
+                        >
+                            <MenuItem value="new">New</MenuItem>
+                            <MenuItem value="contacted">Contacted</MenuItem>
+                            <MenuItem value="closed">Closed</MenuItem>
+                        </Select>
+                    </FormControl>
+                    <TextField
+                        fullWidth
+                        multiline
+                        rows={3}
+                        label="Notes (optional)"
+                        value={statusNotes}
+                        onChange={(e) => setStatusNotes(e.target.value)}
+                        placeholder="Add any notes about this lead..."
+                    />
+                </DialogContent>
+                <DialogActions>
+                    <Button onClick={() => setStatusDialogOpen(false)}>
+                        Cancel
+                    </Button>
+                    <Button
+                        variant="contained"
+                        onClick={handleUpdateStatus}
+                        disabled={updateStatusMutation.isLoading || !newStatus}
+                    >
+                        {updateStatusMutation.isLoading ? (
+                            <CircularProgress size={20} />
+                        ) : (
+                            'Update'
+                        )}
+                    </Button>
+                </DialogActions>
+            </Dialog>
+
+            {/* Manual PAN Input Dialog */}
+            <Dialog
+                open={panDialogOpen}
+                onClose={() => setPanDialogOpen(false)}
+            >
+                <DialogTitle>Enter PAN Number</DialogTitle>
+                <DialogContent sx={{ minWidth: 350 }}>
+                    <Typography variant="body2" color="textSecondary" sx={{ mb: 2, mt: 1 }}>
+                        The full PAN number is not available in the user's profile. Please enter it manually to fetch the CIBIL report.
+                    </Typography>
+                    <TextField
+                        fullWidth
+                        label="PAN Card Number"
+                        value={manualPan}
+                        onChange={(e) => setManualPan(e.target.value.toUpperCase())}
+                        placeholder="ABCDE1234F"
+                        inputProps={{ maxLength: 10, style: { textTransform: 'uppercase' } }}
+                        autoFocus
+                    />
+                </DialogContent>
+                <DialogActions>
+                    <Button onClick={() => setPanDialogOpen(false)}>Cancel</Button>
+                    <Button
+                        variant="contained"
+                        onClick={handleConfirmManualPan}
+                        disabled={fetchCibilMutation.isLoading || manualPan.length !== 10}
+                    >
+                        {fetchCibilMutation.isLoading ? <CircularProgress size={20} /> : 'Fetch Report'}
+                    </Button>
+                </DialogActions>
+            </Dialog>
+        </Box>
+    )
+}

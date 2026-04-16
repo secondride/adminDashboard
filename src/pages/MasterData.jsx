@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { useQuery } from 'react-query'
+import { useState, useEffect } from 'react'
+import { useQuery, useMutation, useQueryClient } from 'react-query'
 import {
     Box,
     Typography,
@@ -15,20 +15,476 @@ import {
     Button,
     IconButton,
     Tooltip,
+    Dialog,
+    DialogTitle,
+    DialogContent,
+    DialogActions,
+    TextField,
+    FormControl,
+    InputLabel,
+    Select,
+    MenuItem,
+    CircularProgress,
+    Chip,
+    Alert,
 } from '@mui/material'
 import { Edit, Delete, Add } from '@mui/icons-material'
-import { publicAPI } from '../api/endpoints'
+import { publicAPI, masterDataAPI } from '../api/endpoints'
+import { useUIStore } from '../store'
+import { usePermissions } from '../hooks/usePermissions'
 
 function TabPanel({ children, value, index }) {
     return value === index ? <Box sx={{ py: 3 }}>{children}</Box> : null
 }
 
+// ============ Category Form Dialog ============
+function CategoryDialog({ open, onClose, editData, onSave, loading }) {
+    const [form, setForm] = useState({ code: '', name: '', displayName: '' })
+
+    useEffect(() => {
+        if (editData) {
+            setForm({ code: editData.code || '', name: editData.name || '', displayName: editData.displayName || '' })
+        } else {
+            setForm({ code: '', name: '', displayName: '' })
+        }
+    }, [editData, open])
+
+    const handleSubmit = () => {
+        onSave(form)
+    }
+
+    return (
+        <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
+            <DialogTitle>{editData ? 'Edit Category' : 'Add Category'}</DialogTitle>
+            <DialogContent>
+                <TextField
+                    fullWidth
+                    label="Code"
+                    value={form.code}
+                    onChange={(e) => setForm({ ...form, code: e.target.value })}
+                    required
+                    sx={{ mt: 2, mb: 2 }}
+                    placeholder="e.g. cars, bikes"
+                    disabled={!!editData}
+                />
+                <TextField
+                    fullWidth
+                    label="Name"
+                    value={form.name}
+                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                    required
+                    sx={{ mb: 2 }}
+                    placeholder="e.g. Cars"
+                />
+                <TextField
+                    fullWidth
+                    label="Display Name"
+                    value={form.displayName}
+                    onChange={(e) => setForm({ ...form, displayName: e.target.value })}
+                    required
+                    placeholder="e.g. Cars & SUVs"
+                />
+            </DialogContent>
+            <DialogActions>
+                <Button onClick={onClose} disabled={loading}>Cancel</Button>
+                <Button
+                    variant="contained"
+                    onClick={handleSubmit}
+                    disabled={!form.code || !form.name || loading}
+                >
+                    {loading ? <CircularProgress size={20} /> : editData ? 'Update' : 'Create'}
+                </Button>
+            </DialogActions>
+        </Dialog>
+    )
+}
+
+// ============ Brand Form Dialog ============
+function BrandDialog({ open, onClose, editData, onSave, loading, categories }) {
+    const [form, setForm] = useState({ name: '', category: '' })
+
+    useEffect(() => {
+        if (editData) {
+            setForm({ name: editData.name || '', category: editData.category || '' })
+        } else {
+            setForm({ name: '', category: categories?.[0]?.code || '' })
+        }
+    }, [editData, open])
+
+    const handleSubmit = () => {
+        onSave(form)
+    }
+
+    return (
+        <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
+            <DialogTitle>{editData ? 'Edit Brand' : 'Add Brand'}</DialogTitle>
+            <DialogContent>
+                <TextField
+                    fullWidth
+                    label="Brand Name"
+                    value={form.name}
+                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                    required
+                    sx={{ mt: 2, mb: 2 }}
+                    placeholder="e.g. Maruti Suzuki, Honda"
+                />
+                <FormControl fullWidth>
+                    <InputLabel>Category</InputLabel>
+                    <Select
+                        value={form.category}
+                        label="Category"
+                        onChange={(e) => setForm({ ...form, category: e.target.value })}
+                    >
+                        {categories?.map((cat) => (
+                            <MenuItem key={cat._id} value={cat.code}>{cat.displayName || cat.name}</MenuItem>
+                        ))}
+                    </Select>
+                </FormControl>
+            </DialogContent>
+            <DialogActions>
+                <Button onClick={onClose} disabled={loading}>Cancel</Button>
+                <Button
+                    variant="contained"
+                    onClick={handleSubmit}
+                    disabled={!form.name || !form.category || loading}
+                >
+                    {loading ? <CircularProgress size={20} /> : editData ? 'Update' : 'Create'}
+                </Button>
+            </DialogActions>
+        </Dialog>
+    )
+}
+
+// ============ Model Form Dialog ============
+function ModelDialog({ open, onClose, editData, onSave, loading, brands }) {
+    const [form, setForm] = useState({ name: '', brand: '' })
+
+    useEffect(() => {
+        if (editData) {
+            setForm({ name: editData.name || '', brand: editData.brand || '' })
+        } else {
+            setForm({ name: '', brand: '' })
+        }
+    }, [editData, open])
+
+    const handleSubmit = () => {
+        onSave(form)
+    }
+
+    return (
+        <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
+            <DialogTitle>{editData ? 'Edit Model' : 'Add Model'}</DialogTitle>
+            <DialogContent>
+                <FormControl fullWidth sx={{ mt: 2, mb: 2 }}>
+                    <InputLabel>Brand</InputLabel>
+                    <Select
+                        value={form.brand}
+                        label="Brand"
+                        onChange={(e) => setForm({ ...form, brand: e.target.value })}
+                    >
+                        {brands?.map((brand) => (
+                            <MenuItem key={brand._id} value={brand.name}>{brand.name}</MenuItem>
+                        ))}
+                    </Select>
+                </FormControl>
+                <TextField
+                    fullWidth
+                    label="Model Name"
+                    value={form.name}
+                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                    required
+                    placeholder="e.g. Swift, City, Pulsar"
+                />
+            </DialogContent>
+            <DialogActions>
+                <Button onClick={onClose} disabled={loading}>Cancel</Button>
+                <Button
+                    variant="contained"
+                    onClick={handleSubmit}
+                    disabled={!form.name || !form.brand || loading}
+                >
+                    {loading ? <CircularProgress size={20} /> : editData ? 'Update' : 'Create'}
+                </Button>
+            </DialogActions>
+        </Dialog>
+    )
+}
+
+// ============ City Form Dialog ============
+function CityDialog({ open, onClose, editData, onSave, loading }) {
+    const [form, setForm] = useState({ name: '', state: '' })
+
+    useEffect(() => {
+        if (editData) {
+            setForm({ name: editData.name || '', state: editData.state || '' })
+        } else {
+            setForm({ name: '', state: '' })
+        }
+    }, [editData, open])
+
+    const handleSubmit = () => {
+        onSave(form)
+    }
+
+    return (
+        <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
+            <DialogTitle>{editData ? 'Edit City' : 'Add City'}</DialogTitle>
+            <DialogContent>
+                <TextField
+                    fullWidth
+                    label="City Name"
+                    value={form.name}
+                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                    required
+                    sx={{ mt: 2, mb: 2 }}
+                    placeholder="e.g. Mumbai, Delhi"
+                />
+                <TextField
+                    fullWidth
+                    label="State"
+                    value={form.state}
+                    onChange={(e) => setForm({ ...form, state: e.target.value })}
+                    required
+                    placeholder="e.g. Maharashtra, Delhi"
+                />
+            </DialogContent>
+            <DialogActions>
+                <Button onClick={onClose} disabled={loading}>Cancel</Button>
+                <Button
+                    variant="contained"
+                    onClick={handleSubmit}
+                    disabled={!form.name || !form.state || loading}
+                >
+                    {loading ? <CircularProgress size={20} /> : editData ? 'Update' : 'Create'}
+                </Button>
+            </DialogActions>
+        </Dialog>
+    )
+}
+
+// ============ Delete Confirmation Dialog ============
+function DeleteDialog({ open, onClose, onConfirm, itemName, loading }) {
+    return (
+        <Dialog open={open} onClose={onClose}>
+            <DialogTitle>Confirm Delete</DialogTitle>
+            <DialogContent>
+                <Alert severity="warning" sx={{ mb: 2 }}>
+                    This action cannot be undone.
+                </Alert>
+                <Typography>
+                    Are you sure you want to delete <strong>{itemName}</strong>?
+                </Typography>
+            </DialogContent>
+            <DialogActions>
+                <Button onClick={onClose} disabled={loading}>Cancel</Button>
+                <Button
+                    variant="contained"
+                    color="error"
+                    onClick={onConfirm}
+                    disabled={loading}
+                >
+                    {loading ? <CircularProgress size={20} /> : 'Delete'}
+                </Button>
+            </DialogActions>
+        </Dialog>
+    )
+}
+
+// ============ Main Component ============
 export default function MasterData() {
+    const queryClient = useQueryClient()
+    const { showSnackbar } = useUIStore()
+    const permissions = usePermissions()
     const [tab, setTab] = useState(0)
 
+    // Dialog state
+    const [categoryDialog, setCategoryDialog] = useState({ open: false, editData: null })
+    const [brandDialog, setBrandDialog] = useState({ open: false, editData: null })
+    const [modelDialog, setModelDialog] = useState({ open: false, editData: null })
+    const [cityDialog, setCityDialog] = useState({ open: false, editData: null })
+    const [deleteDialog, setDeleteDialog] = useState({ open: false, type: '', id: '', name: '' })
+
+    // Data queries
     const { data: categories } = useQuery('categories', publicAPI.getCategories)
     const { data: brands } = useQuery('brands', () => publicAPI.getBrands(''))
+    const { data: models } = useQuery('models', () => publicAPI.getModels(''))
     const { data: cities } = useQuery('cities', publicAPI.getCities)
+
+    const categoryList = categories?.data?.categories || []
+    const brandList = brands?.data?.brands || []
+    const modelList = models?.data?.models || []
+    const cityList = cities?.data?.cities || []
+
+    // ---- Category Mutations ----
+    const createCategoryMutation = useMutation(
+        (data) => masterDataAPI.createCategory(data),
+        {
+            onSuccess: () => {
+                showSnackbar('Category created successfully', 'success')
+                queryClient.invalidateQueries('categories')
+                setCategoryDialog({ open: false, editData: null })
+            },
+            onError: (err) => showSnackbar(err.message || 'Failed to create category', 'error'),
+        }
+    )
+    const updateCategoryMutation = useMutation(
+        ({ id, data }) => masterDataAPI.updateCategory(id, data),
+        {
+            onSuccess: () => {
+                showSnackbar('Category updated successfully', 'success')
+                queryClient.invalidateQueries('categories')
+                setCategoryDialog({ open: false, editData: null })
+            },
+            onError: (err) => showSnackbar(err.message || 'Failed to update category', 'error'),
+        }
+    )
+    const deleteCategoryMutation = useMutation(
+        (id) => masterDataAPI.deleteCategory(id),
+        {
+            onSuccess: () => {
+                showSnackbar('Category deleted successfully', 'success')
+                queryClient.invalidateQueries('categories')
+                setDeleteDialog({ open: false, type: '', id: '', name: '' })
+            },
+            onError: (err) => showSnackbar(err.message || 'Failed to delete category', 'error'),
+        }
+    )
+
+    // ---- Brand Mutations ----
+    const createBrandMutation = useMutation(
+        (data) => masterDataAPI.createBrand(data),
+        {
+            onSuccess: () => {
+                showSnackbar('Brand created successfully', 'success')
+                queryClient.invalidateQueries('brands')
+                setBrandDialog({ open: false, editData: null })
+            },
+            onError: (err) => showSnackbar(err.message || 'Failed to create brand', 'error'),
+        }
+    )
+    const updateBrandMutation = useMutation(
+        ({ id, data }) => masterDataAPI.updateBrand(id, data),
+        {
+            onSuccess: () => {
+                showSnackbar('Brand updated successfully', 'success')
+                queryClient.invalidateQueries('brands')
+                setBrandDialog({ open: false, editData: null })
+            },
+            onError: (err) => showSnackbar(err.message || 'Failed to update brand', 'error'),
+        }
+    )
+    const deleteBrandMutation = useMutation(
+        (id) => masterDataAPI.deleteBrand(id),
+        {
+            onSuccess: () => {
+                showSnackbar('Brand deleted successfully', 'success')
+                queryClient.invalidateQueries('brands')
+                setDeleteDialog({ open: false, type: '', id: '', name: '' })
+            },
+            onError: (err) => showSnackbar(err.message || 'Failed to delete brand', 'error'),
+        }
+    )
+
+    // ---- Model Mutations ----
+    const createModelMutation = useMutation(
+        (data) => masterDataAPI.createModel(data),
+        {
+            onSuccess: () => {
+                showSnackbar('Model created successfully', 'success')
+                queryClient.invalidateQueries('models')
+                setModelDialog({ open: false, editData: null })
+            },
+            onError: (err) => showSnackbar(err.message || 'Failed to create model', 'error'),
+        }
+    )
+    const updateModelMutation = useMutation(
+        ({ id, data }) => masterDataAPI.updateModel(id, data),
+        {
+            onSuccess: () => {
+                showSnackbar('Model updated successfully', 'success')
+                queryClient.invalidateQueries('models')
+                setModelDialog({ open: false, editData: null })
+            },
+            onError: (err) => showSnackbar(err.message || 'Failed to update model', 'error'),
+        }
+    )
+    const deleteModelMutation = useMutation(
+        (id) => masterDataAPI.deleteModel(id),
+        {
+            onSuccess: () => {
+                showSnackbar('Model deleted successfully', 'success')
+                queryClient.invalidateQueries('models')
+                setDeleteDialog({ open: false, type: '', id: '', name: '' })
+            },
+            onError: (err) => showSnackbar(err.message || 'Failed to delete model', 'error'),
+        }
+    )
+
+    // ---- City Mutations ----
+    const createCityMutation = useMutation(
+        (data) => masterDataAPI.createCity(data),
+        {
+            onSuccess: () => {
+                showSnackbar('City created successfully', 'success')
+                queryClient.invalidateQueries('cities')
+                setCityDialog({ open: false, editData: null })
+            },
+            onError: (err) => showSnackbar(err.message || 'Failed to create city', 'error'),
+        }
+    )
+    const updateCityMutation = useMutation(
+        ({ id, data }) => masterDataAPI.updateCity(id, data),
+        {
+            onSuccess: () => {
+                showSnackbar('City updated successfully', 'success')
+                queryClient.invalidateQueries('cities')
+                setCityDialog({ open: false, editData: null })
+            },
+            onError: (err) => showSnackbar(err.message || 'Failed to update city', 'error'),
+        }
+    )
+
+    // ---- Handlers ----
+    const handleSaveCategory = (form) => {
+        if (categoryDialog.editData) {
+            updateCategoryMutation.mutate({ id: categoryDialog.editData._id, data: form })
+        } else {
+            createCategoryMutation.mutate(form)
+        }
+    }
+
+    const handleSaveBrand = (form) => {
+        if (brandDialog.editData) {
+            updateBrandMutation.mutate({ id: brandDialog.editData._id, data: form })
+        } else {
+            createBrandMutation.mutate(form)
+        }
+    }
+
+    const handleSaveModel = (form) => {
+        if (modelDialog.editData) {
+            updateModelMutation.mutate({ id: modelDialog.editData._id, data: form })
+        } else {
+            createModelMutation.mutate(form)
+        }
+    }
+
+    const handleSaveCity = (form) => {
+        if (cityDialog.editData) {
+            updateCityMutation.mutate({ id: cityDialog.editData._id, data: form })
+        } else {
+            createCityMutation.mutate(form)
+        }
+    }
+
+    const handleDelete = () => {
+        const { type, id } = deleteDialog
+        if (type === 'category') deleteCategoryMutation.mutate(id)
+        else if (type === 'brand') deleteBrandMutation.mutate(id)
+        else if (type === 'model') deleteModelMutation.mutate(id)
+    }
+
+    const isDeleting = deleteCategoryMutation.isLoading || deleteBrandMutation.isLoading || deleteModelMutation.isLoading
 
     return (
         <Box>
@@ -43,15 +499,21 @@ export default function MasterData() {
 
             <Paper>
                 <Tabs value={tab} onChange={(e, newValue) => setTab(newValue)}>
-                    <Tab label="Categories" />
-                    <Tab label="Brands" />
-                    <Tab label="Models" />
-                    <Tab label="Cities" />
+                    <Tab label={`Categories (${categoryList.length})`} />
+                    <Tab label={`Brands (${brandList.length})`} />
+                    <Tab label={`Models (${modelList.length})`} />
+                    <Tab label={`Cities (${cityList.length})`} />
                 </Tabs>
 
+                {/* ========== CATEGORIES TAB ========== */}
                 <TabPanel value={tab} index={0}>
                     <Box sx={{ p: 2 }}>
-                        <Button variant="contained" startIcon={<Add />} sx={{ mb: 2 }}>
+                        <Button
+                            variant="contained"
+                            startIcon={<Add />}
+                            sx={{ mb: 2 }}
+                            onClick={() => setCategoryDialog({ open: true, editData: null })}
+                        >
                             Add Category
                         </Button>
                         <TableContainer>
@@ -66,35 +528,70 @@ export default function MasterData() {
                                     </TableRow>
                                 </TableHead>
                                 <TableBody>
-                                    {categories?.data?.categories?.map((cat) => (
-                                        <TableRow key={cat._id}>
-                                            <TableCell>{cat.code}</TableCell>
+                                    {categoryList.map((cat) => (
+                                        <TableRow key={cat._id} hover>
+                                            <TableCell>
+                                                <Chip label={cat.code} size="small" variant="outlined" />
+                                            </TableCell>
                                             <TableCell>{cat.name}</TableCell>
                                             <TableCell>{cat.displayName}</TableCell>
-                                            <TableCell>{cat.isActive ? 'Yes' : 'No'}</TableCell>
+                                            <TableCell>
+                                                <Chip
+                                                    label={cat.isActive ? 'Active' : 'Inactive'}
+                                                    size="small"
+                                                    color={cat.isActive ? 'success' : 'default'}
+                                                />
+                                            </TableCell>
                                             <TableCell align="right">
                                                 <Tooltip title="Edit">
-                                                    <IconButton size="small">
+                                                    <IconButton
+                                                        size="small"
+                                                        onClick={() => setCategoryDialog({ open: true, editData: cat })}
+                                                    >
                                                         <Edit fontSize="small" />
                                                     </IconButton>
                                                 </Tooltip>
-                                                <Tooltip title="Delete">
-                                                    <IconButton size="small" color="error">
-                                                        <Delete fontSize="small" />
-                                                    </IconButton>
-                                                </Tooltip>
+                                                {permissions.canDeleteMasterData && (
+                                                    <Tooltip title="Delete">
+                                                        <IconButton
+                                                            size="small"
+                                                            color="error"
+                                                            onClick={() => setDeleteDialog({
+                                                                open: true,
+                                                                type: 'category',
+                                                                id: cat._id,
+                                                                name: cat.name,
+                                                            })}
+                                                        >
+                                                            <Delete fontSize="small" />
+                                                        </IconButton>
+                                                    </Tooltip>
+                                                )}
                                             </TableCell>
                                         </TableRow>
                                     ))}
+                                    {categoryList.length === 0 && (
+                                        <TableRow>
+                                            <TableCell colSpan={5} align="center" sx={{ py: 4 }}>
+                                                <Typography color="textSecondary">No categories found. Add your first category.</Typography>
+                                            </TableCell>
+                                        </TableRow>
+                                    )}
                                 </TableBody>
                             </Table>
                         </TableContainer>
                     </Box>
                 </TabPanel>
 
+                {/* ========== BRANDS TAB ========== */}
                 <TabPanel value={tab} index={1}>
                     <Box sx={{ p: 2 }}>
-                        <Button variant="contained" startIcon={<Add />} sx={{ mb: 2 }}>
+                        <Button
+                            variant="contained"
+                            startIcon={<Add />}
+                            sx={{ mb: 2 }}
+                            onClick={() => setBrandDialog({ open: true, editData: null })}
+                        >
                             Add Brand
                         </Button>
                         <TableContainer>
@@ -108,42 +605,145 @@ export default function MasterData() {
                                     </TableRow>
                                 </TableHead>
                                 <TableBody>
-                                    {brands?.data?.brands?.map((brand) => (
-                                        <TableRow key={brand._id}>
-                                            <TableCell>{brand.name}</TableCell>
-                                            <TableCell>{brand.category}</TableCell>
-                                            <TableCell>{brand.isActive ? 'Yes' : 'No'}</TableCell>
+                                    {brandList.map((brand) => (
+                                        <TableRow key={brand._id} hover>
+                                            <TableCell fontWeight={600}>{brand.name}</TableCell>
+                                            <TableCell>
+                                                <Chip label={brand.category} size="small" variant="outlined" />
+                                            </TableCell>
+                                            <TableCell>
+                                                <Chip
+                                                    label={brand.isActive ? 'Active' : 'Inactive'}
+                                                    size="small"
+                                                    color={brand.isActive ? 'success' : 'default'}
+                                                />
+                                            </TableCell>
                                             <TableCell align="right">
                                                 <Tooltip title="Edit">
-                                                    <IconButton size="small">
+                                                    <IconButton
+                                                        size="small"
+                                                        onClick={() => setBrandDialog({ open: true, editData: brand })}
+                                                    >
                                                         <Edit fontSize="small" />
                                                     </IconButton>
                                                 </Tooltip>
-                                                <Tooltip title="Delete">
-                                                    <IconButton size="small" color="error">
-                                                        <Delete fontSize="small" />
-                                                    </IconButton>
-                                                </Tooltip>
+                                                {permissions.canDeleteMasterData && (
+                                                    <Tooltip title="Delete">
+                                                        <IconButton
+                                                            size="small"
+                                                            color="error"
+                                                            onClick={() => setDeleteDialog({
+                                                                open: true,
+                                                                type: 'brand',
+                                                                id: brand._id,
+                                                                name: brand.name,
+                                                            })}
+                                                        >
+                                                            <Delete fontSize="small" />
+                                                        </IconButton>
+                                                    </Tooltip>
+                                                )}
                                             </TableCell>
                                         </TableRow>
                                     ))}
+                                    {brandList.length === 0 && (
+                                        <TableRow>
+                                            <TableCell colSpan={4} align="center" sx={{ py: 4 }}>
+                                                <Typography color="textSecondary">No brands found. Add your first brand.</Typography>
+                                            </TableCell>
+                                        </TableRow>
+                                    )}
                                 </TableBody>
                             </Table>
                         </TableContainer>
                     </Box>
                 </TabPanel>
 
+                {/* ========== MODELS TAB ========== */}
                 <TabPanel value={tab} index={2}>
                     <Box sx={{ p: 2 }}>
-                        <Typography variant="body1" color="textSecondary">
-                            Model management coming soon...
-                        </Typography>
+                        <Button
+                            variant="contained"
+                            startIcon={<Add />}
+                            sx={{ mb: 2 }}
+                            onClick={() => setModelDialog({ open: true, editData: null })}
+                        >
+                            Add Model
+                        </Button>
+                        <TableContainer>
+                            <Table>
+                                <TableHead>
+                                    <TableRow>
+                                        <TableCell>Name</TableCell>
+                                        <TableCell>Brand</TableCell>
+                                        <TableCell>Active</TableCell>
+                                        <TableCell align="right">Actions</TableCell>
+                                    </TableRow>
+                                </TableHead>
+                                <TableBody>
+                                    {modelList.map((model) => (
+                                        <TableRow key={model._id} hover>
+                                            <TableCell>{model.name}</TableCell>
+                                            <TableCell>
+                                                <Chip label={model.brand} size="small" variant="outlined" />
+                                            </TableCell>
+                                            <TableCell>
+                                                <Chip
+                                                    label={model.isActive ? 'Active' : 'Inactive'}
+                                                    size="small"
+                                                    color={model.isActive ? 'success' : 'default'}
+                                                />
+                                            </TableCell>
+                                            <TableCell align="right">
+                                                <Tooltip title="Edit">
+                                                    <IconButton
+                                                        size="small"
+                                                        onClick={() => setModelDialog({ open: true, editData: model })}
+                                                    >
+                                                        <Edit fontSize="small" />
+                                                    </IconButton>
+                                                </Tooltip>
+                                                {permissions.canDeleteMasterData && (
+                                                    <Tooltip title="Delete">
+                                                        <IconButton
+                                                            size="small"
+                                                            color="error"
+                                                            onClick={() => setDeleteDialog({
+                                                                open: true,
+                                                                type: 'model',
+                                                                id: model._id,
+                                                                name: model.name,
+                                                            })}
+                                                        >
+                                                            <Delete fontSize="small" />
+                                                        </IconButton>
+                                                    </Tooltip>
+                                                )}
+                                            </TableCell>
+                                        </TableRow>
+                                    ))}
+                                    {modelList.length === 0 && (
+                                        <TableRow>
+                                            <TableCell colSpan={4} align="center" sx={{ py: 4 }}>
+                                                <Typography color="textSecondary">No models found. Add your first model.</Typography>
+                                            </TableCell>
+                                        </TableRow>
+                                    )}
+                                </TableBody>
+                            </Table>
+                        </TableContainer>
                     </Box>
                 </TabPanel>
 
+                {/* ========== CITIES TAB ========== */}
                 <TabPanel value={tab} index={3}>
                     <Box sx={{ p: 2 }}>
-                        <Button variant="contained" startIcon={<Add />} sx={{ mb: 2 }}>
+                        <Button
+                            variant="contained"
+                            startIcon={<Add />}
+                            sx={{ mb: 2 }}
+                            onClick={() => setCityDialog({ open: true, editData: null })}
+                        >
                             Add City
                         </Button>
                         <TableContainer>
@@ -157,26 +757,81 @@ export default function MasterData() {
                                     </TableRow>
                                 </TableHead>
                                 <TableBody>
-                                    {cities?.data?.cities?.map((city) => (
-                                        <TableRow key={city._id}>
+                                    {cityList.map((city) => (
+                                        <TableRow key={city._id} hover>
                                             <TableCell>{city.name}</TableCell>
                                             <TableCell>{city.state}</TableCell>
-                                            <TableCell>{city.isActive ? 'Yes' : 'No'}</TableCell>
+                                            <TableCell>
+                                                <Chip
+                                                    label={city.isActive ? 'Active' : 'Inactive'}
+                                                    size="small"
+                                                    color={city.isActive ? 'success' : 'default'}
+                                                />
+                                            </TableCell>
                                             <TableCell align="right">
                                                 <Tooltip title="Edit">
-                                                    <IconButton size="small">
+                                                    <IconButton
+                                                        size="small"
+                                                        onClick={() => setCityDialog({ open: true, editData: city })}
+                                                    >
                                                         <Edit fontSize="small" />
                                                     </IconButton>
                                                 </Tooltip>
                                             </TableCell>
                                         </TableRow>
                                     ))}
+                                    {cityList.length === 0 && (
+                                        <TableRow>
+                                            <TableCell colSpan={4} align="center" sx={{ py: 4 }}>
+                                                <Typography color="textSecondary">No cities found. Add your first city.</Typography>
+                                            </TableCell>
+                                        </TableRow>
+                                    )}
                                 </TableBody>
                             </Table>
                         </TableContainer>
                     </Box>
                 </TabPanel>
             </Paper>
+
+            {/* ========== DIALOGS ========== */}
+            <CategoryDialog
+                open={categoryDialog.open}
+                onClose={() => setCategoryDialog({ open: false, editData: null })}
+                editData={categoryDialog.editData}
+                onSave={handleSaveCategory}
+                loading={createCategoryMutation.isLoading || updateCategoryMutation.isLoading}
+            />
+            <BrandDialog
+                open={brandDialog.open}
+                onClose={() => setBrandDialog({ open: false, editData: null })}
+                editData={brandDialog.editData}
+                onSave={handleSaveBrand}
+                loading={createBrandMutation.isLoading || updateBrandMutation.isLoading}
+                categories={categoryList}
+            />
+            <ModelDialog
+                open={modelDialog.open}
+                onClose={() => setModelDialog({ open: false, editData: null })}
+                editData={modelDialog.editData}
+                onSave={handleSaveModel}
+                loading={createModelMutation.isLoading || updateModelMutation.isLoading}
+                brands={brandList}
+            />
+            <CityDialog
+                open={cityDialog.open}
+                onClose={() => setCityDialog({ open: false, editData: null })}
+                editData={cityDialog.editData}
+                onSave={handleSaveCity}
+                loading={createCityMutation.isLoading || updateCityMutation.isLoading}
+            />
+            <DeleteDialog
+                open={deleteDialog.open}
+                onClose={() => setDeleteDialog({ open: false, type: '', id: '', name: '' })}
+                onConfirm={handleDelete}
+                itemName={deleteDialog.name}
+                loading={isDeleting}
+            />
         </Box>
     )
 }

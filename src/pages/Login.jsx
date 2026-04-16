@@ -11,7 +11,7 @@ import {
     CircularProgress,
 } from '@mui/material'
 import { LockOutlined } from '@mui/icons-material'
-import { authAPI } from '../api/endpoints'
+import apiClient from '../api/client'
 import { useAuthStore, useUIStore } from '../store'
 
 export default function Login() {
@@ -30,19 +30,30 @@ export default function Login() {
         setLoading(true)
 
         try {
-            // For testing, we'll use the ADMIN_TEST_TOKEN
-            const token = password === 'admin123' ? 'ADMIN_TEST_TOKEN' : password
+            // Login with backend email/password
+            const response = await apiClient.post('/admin/auth/login', {
+                email,
+                password
+            })
 
-            localStorage.setItem('adminToken', token)
+            if (response.success) {
+                const { user, token } = response.data
 
-            const response = await authAPI.getCurrentUser()
-            setUser(response.data.user)
+                // Store token
+                localStorage.setItem('adminToken', token)
 
-            showSnackbar('Login successful!', 'success')
-            navigate('/')
+                // Set user in store
+                setUser(user)
+
+                showSnackbar('Login successful!', 'success')
+                navigate('/')
+            } else {
+                setError(response.message || 'Login failed')
+            }
         } catch (err) {
-            setError(err.message || 'Invalid credentials. Use ADMIN_TEST_TOKEN as password for testing.')
-            localStorage.removeItem('admin Token')
+            console.error('Login error:', err)
+            setError(err.message || 'Invalid email or password')
+            localStorage.removeItem('adminToken')
         } finally {
             setLoading(false)
         }
@@ -88,10 +99,6 @@ export default function Login() {
                         </Alert>
                     )}
 
-                    <Alert severity="info" sx={{ mb: 3 }}>
-                        For testing: Use <strong>ADMIN_TEST_TOKEN</strong> as password
-                    </Alert>
-
                     <form onSubmit={handleSubmit}>
                         <TextField
                             fullWidth
@@ -111,7 +118,7 @@ export default function Login() {
                             onChange={(e) => setPassword(e.target.value)}
                             margin="normal"
                             required
-                            placeholder="ADMIN_TEST_TOKEN"
+                            placeholder="Enter your password"
                         />
                         <Button
                             type="submit"

@@ -18,9 +18,13 @@ import {
     CircularProgress,
     IconButton,
     Tooltip,
+    Grid,
+    Divider,
+    Stack,
+    Alert,
 } from '@mui/material'
 import { DataGrid } from '@mui/x-data-grid'
-import { CheckCircle, Cancel, Visibility } from '@mui/icons-material'
+import { CheckCircle, Cancel, Visibility, Close, VerifiedUser, Warning, Edit } from '@mui/icons-material'
 import { listingsAPI } from '../api/endpoints'
 import { formatDate, formatCurrency, getStatusColor, capitalize } from '../utils/helpers'
 import { useUIStore } from '../store'
@@ -35,21 +39,37 @@ export default function Listings() {
     const [statusFilter, setStatusFilter] = useState('')
     const [selectedListing, setSelectedListing] = useState(null)
     const [actionDialog, setActionDialog] = useState({ open: false, type: null })
+    const [detailDialog, setDetailDialog] = useState({ open: false, listing: null })
     const [rejectionReason, setRejectionReason] = useState('')
+    const [editedPrice, setEditedPrice] = useState('')
+    const [isEditingPrice, setIsEditingPrice] = useState(false)
 
     const { data, isLoading } = useQuery(
         ['listings', page + 1, pageSize, statusFilter],
         () => listingsAPI.getAll({ status: statusFilter, page: page + 1, limit: pageSize })
     )
 
-    const approveMutation = useMutation(listingsAPI.approve, {
+    const approveMutation = useMutation((data) => listingsAPI.approve(data.id, { updatedPrice: data.price }), {
         onSuccess: () => {
             showSnackbar('Listing approved successfully', 'success')
             queryClient.invalidateQueries('listings')
             setActionDialog({ open: false, type: null })
+            setDetailDialog({ open: false, listing: null })
         },
         onError: (error) => {
             showSnackbar(error.message || 'Failed to approve listing', 'error')
+        },
+    })
+
+    const updateMutation = useMutation((data) => listingsAPI.update(data.id, data.updateData), {
+        onSuccess: (response) => {
+            showSnackbar('Listing updated successfully', 'success')
+            queryClient.invalidateQueries('listings')
+            setDetailDialog(prev => ({ ...prev, listing: response.data.listing }))
+            setIsEditingPrice(false)
+        },
+        onError: (error) => {
+            showSnackbar(error.message || 'Failed to update listing', 'error')
         },
     })
 
@@ -60,6 +80,7 @@ export default function Listings() {
                 showSnackbar('Listing rejected successfully', 'success')
                 queryClient.invalidateQueries('listings')
                 setActionDialog({ open: false, type: null })
+                setDetailDialog({ open: false, listing: null })
                 setRejectionReason('')
             },
             onError: (error) => {
@@ -70,6 +91,7 @@ export default function Listings() {
 
     const handleApprove = (listing) => {
         setSelectedListing(listing)
+        setEditedPrice(listing.pricing?.askingPrice || '')
         setActionDialog({ open: true, type: 'approve' })
     }
 
@@ -80,14 +102,13 @@ export default function Listings() {
 
     const handleConfirmAction = () => {
         if (actionDialog.type === 'approve') {
-            approveMutation.mutate(selectedListing._id)
+            approveMutation.mutate({ id: selectedListing._id, price: editedPrice })
         } else if (actionDialog.type === 'reject') {
             rejectMutation.mutate({ id: selectedListing._id, reason: rejectionReason })
         }
     }
 
     const columns = [
-        { field: '_id', headerName: 'ID', width: 100, sortable: false },
         {
             field: 'vehicle',
             headerName: 'Vehicle',
@@ -96,19 +117,42 @@ export default function Listings() {
             renderCell: (params) => (
                 <Box>
                     <Typography variant="body2" fontWeight={600}>
-                        {params.row.vehicle.brand} {params.row.vehicle.model}
+                        {params.row.vehicle?.brand} {params.row.vehicle?.model}
                     </Typography>
                     <Typography variant="caption" color="textSecondary">
-                        {params.row.vehicle.year} • {params.row.vehicle.kmDriven?.toLocaleString()} km
+                        {params.row.vehicle?.year} • {params.row.vehicle?.kmDriven?.toLocaleString()} km
                     </Typography>
                 </Box>
+            ),
+        },
+        {
+            field: 'category',
+            headerName: 'Category',
+            width: 110,
+            renderCell: (params) => (
+                <Chip
+                    label={capitalize(params.row.vehicle?.category || '—')}
+                    size="small"
+                    variant="outlined"
+                    sx={{ fontWeight: 500, borderRadius: '6px', bgcolor: 'rgba(0,0,0,0.03)', border: '1px solid rgba(0,0,0,0.1)' }}
+                />
             ),
         },
         {
             field: 'pricing',
             headerName: 'Price',
             width: 130,
-            renderCell: (params) => formatCurrency(params.row.pricing?.askingPrice),
+            renderCell: (params) => (
+                <Typography variant="body2" fontWeight={600}>
+                    {formatCurrency(params.row.pricing?.askingPrice)}
+                </Typography>
+            ),
+        },
+        {
+            field: 'location',
+            headerName: 'Location',
+            width: 120,
+            renderCell: (params) => params.row.location?.city || '—',
         },
         {
             field: 'status',
@@ -116,25 +160,46 @@ export default function Listings() {
             width: 150,
             renderCell: (params) => (
                 <Chip
-                    label={capitalize(params.value)}
+                    label={capitalize(params.value?.replace('_', ' '))}
                     color={getStatusColor(params.value)}
                     size="small"
+                    variant="outlined"
+                    sx={{ fontWeight: 600, borderRadius: '6px', textTransform: 'uppercase', fontSize: '10px', letterSpacing: '0.5px' }}
                 />
             ),
         },
         {
             field: 'createdAt',
             headerName: 'Created',
-            width: 130,
+            width: 110,
             renderCell: (params) => formatDate(params.value),
+        },
+        {
+            field: 'seller',
+            headerName: 'Seller',
+            width: 130,
+            renderCell: (params) => (
+                <Typography variant="body2" noWrap>
+                    {params.row.sellerId?.profile?.name || params.row.sellerId?.email || '—'}
+                </Typography>
+            ),
         },
         {
             field: 'actions',
             headerName: 'Actions',
-            width: 150,
+            width: 180,
             sortable: false,
             renderCell: (params) => (
-                <Box sx={{ display: 'flex', gap: 0.5 }}>
+                <Box sx={{ display: 'flex', gap: 0.5, alignItems: 'center' }}>
+                    <Tooltip title="View Details">
+                        <IconButton
+                            size="small"
+                            color="primary"
+                            onClick={() => setDetailDialog({ open: true, listing: params.row })}
+                        >
+                            <Visibility fontSize="small" />
+                        </IconButton>
+                    </Tooltip>
                     {params.row.status === LISTING_STATUS.PENDING_APPROVAL && (
                         <>
                             <Tooltip title="Approve">
@@ -162,9 +227,13 @@ export default function Listings() {
         },
     ]
 
+    const listings = data?.data?.listings || []
+    const totalCount = data?.data?.pagination?.total || data?.data?.total || 0
+    const pendingCount = listings.filter(l => l.status === LISTING_STATUS.PENDING_APPROVAL).length
+
     return (
         <Box>
-            <Box sx={{ mb: 3, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Box sx={{ mb: 3, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2 }}>
                 <Box>
                     <Typography variant="h4" fontWeight={700} gutterBottom>
                         Listings
@@ -173,25 +242,34 @@ export default function Listings() {
                         Manage and approve vehicle listings
                     </Typography>
                 </Box>
-                <FormControl size="small" sx={{ minWidth: 200 }}>
-                    <InputLabel>Status Filter</InputLabel>
-                    <Select
-                        value={statusFilter}
-                        label="Status Filter"
-                        onChange={(e) => setStatusFilter(e.target.value)}
-                    >
-                        <MenuItem value="">All</MenuItem>
-                        <MenuItem value={LISTING_STATUS.PENDING_APPROVAL}>Pending Approval</MenuItem>
-                        <MenuItem value={LISTING_STATUS.APPROVED}>Approved</MenuItem>
-                        <MenuItem value={LISTING_STATUS.REJECTED}>Rejected</MenuItem>
-                        <MenuItem value={LISTING_STATUS.DRAFT}>Draft</MenuItem>
-                    </Select>
-                </FormControl>
+                <Stack direction="row" spacing={2} alignItems="center">
+                    {statusFilter === '' && pendingCount > 0 && (
+                        <Chip
+                            label={`${pendingCount} pending on this page`}
+                            color="warning"
+                            variant="outlined"
+                        />
+                    )}
+                    <FormControl size="small" sx={{ minWidth: 200 }}>
+                        <InputLabel>Status Filter</InputLabel>
+                        <Select
+                            value={statusFilter}
+                            label="Status Filter"
+                            onChange={(e) => { setStatusFilter(e.target.value); setPage(0); }}
+                        >
+                            <MenuItem value="">All</MenuItem>
+                            <MenuItem value={LISTING_STATUS.PENDING_APPROVAL}>⏳ Pending Approval</MenuItem>
+                            <MenuItem value={LISTING_STATUS.APPROVED}>✅ Approved</MenuItem>
+                            <MenuItem value={LISTING_STATUS.REJECTED}>❌ Rejected</MenuItem>
+                            <MenuItem value={LISTING_STATUS.DRAFT}>📝 Draft</MenuItem>
+                        </Select>
+                    </FormControl>
+                </Stack>
             </Box>
 
             <Paper>
                 <DataGrid
-                    rows={data?.data?.listings || []}
+                    rows={listings}
                     columns={columns}
                     getRowId={(row) => row._id}
                     paginationModel={{ page, pageSize }}
@@ -199,31 +277,256 @@ export default function Listings() {
                         setPage(model.page)
                         setPageSize(model.pageSize)
                     }}
-                    rowCount={data?.data?.total || 0}
+                    rowCount={totalCount}
                     paginationMode="server"
                     loading={isLoading}
                     pageSizeOptions={[10, 25, 50]}
                     autoHeight
+                    rowHeight={72}
                     disableRowSelectionOnClick
                     sx={{
-                        '& .MuiDataGrid-cell:focus': {
-                            outline: 'none',
-                        },
+                        border: 'none',
+                        '& .MuiDataGrid-cell:focus': { outline: 'none' },
+                        '& .MuiDataGrid-row:hover': { bgcolor: 'rgba(0,0,0,0.02)' },
+                        '& .MuiDataGrid-columnHeader': { bgcolor: '#f8fafc', fontWeight: 600 },
+                        '& .MuiDataGrid-cell': { py: 1 },
                     }}
                 />
             </Paper>
 
-            {/* Action Dialog */}
+            {/* ========== Detail Dialog ========== */}
+            <Dialog
+                open={detailDialog.open}
+                onClose={() => setDetailDialog({ open: false, listing: null })}
+                maxWidth="md"
+                fullWidth
+            >
+                {detailDialog.listing && (
+                    <>
+                        <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <Box>
+                                <Typography variant="h6" fontWeight={700}>
+                                    {detailDialog.listing.vehicle?.brand} {detailDialog.listing.vehicle?.model}
+                                </Typography>
+                                <Chip
+                                    label={capitalize(detailDialog.listing.status?.replace('_', ' '))}
+                                    color={getStatusColor(detailDialog.listing.status)}
+                                    size="small"
+                                    sx={{ mt: 0.5 }}
+                                />
+                            </Box>
+                            <IconButton onClick={() => setDetailDialog({ open: false, listing: null })}>
+                                <Close />
+                            </IconButton>
+                        </DialogTitle>
+                        <DialogContent dividers>
+                            <Grid container spacing={3}>
+                                <Grid item xs={12} sm={6}>
+                                    <Typography variant="subtitle2" color="textSecondary">Vehicle Details</Typography>
+                                    <Divider sx={{ my: 1 }} />
+                                    <Stack spacing={1}>
+                                        <Typography><strong>Category:</strong> {capitalize(detailDialog.listing.vehicle?.category || '—')}</Typography>
+                                        <Typography><strong>Brand:</strong> {detailDialog.listing.vehicle?.brand}</Typography>
+                                        <Typography><strong>Model:</strong> {detailDialog.listing.vehicle?.model}</Typography>
+                                        <Typography><strong>Year:</strong> {detailDialog.listing.vehicle?.year}</Typography>
+                                        <Typography><strong>KM Driven:</strong> {detailDialog.listing.vehicle?.kmDriven?.toLocaleString()}</Typography>
+                                        <Typography><strong>Fuel Type:</strong> {capitalize(detailDialog.listing.vehicle?.fuelType || '—')}</Typography>
+                                        <Typography><strong>Transmission:</strong> {capitalize(detailDialog.listing.vehicle?.transmission || '—')}</Typography>
+                                    </Stack>
+                                </Grid>
+                                <Grid item xs={12} sm={6}>
+                                    <Typography variant="subtitle2" color="textSecondary">Pricing & Location</Typography>
+                                    <Divider sx={{ my: 1 }} />
+                                    <Stack spacing={1}>
+                                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                            <Typography><strong>Asking Price:</strong></Typography>
+                                            {isEditingPrice ? (
+                                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                                    <TextField
+                                                        size="small"
+                                                        type="number"
+                                                        value={editedPrice}
+                                                        onChange={(e) => setEditedPrice(e.target.value)}
+                                                        sx={{ width: 120 }}
+                                                    />
+                                                    <IconButton 
+                                                        size="small" 
+                                                        color="success" 
+                                                        onClick={() => updateMutation.mutate({ 
+                                                            id: detailDialog.listing._id, 
+                                                            updateData: { 'pricing.askingPrice': parseInt(editedPrice) } 
+                                                        })}
+                                                    >
+                                                        <CheckCircle fontSize="small" />
+                                                    </IconButton>
+                                                    <IconButton size="small" color="error" onClick={() => setIsEditingPrice(false)}>
+                                                        <Cancel fontSize="small" />
+                                                    </IconButton>
+                                                </Box>
+                                            ) : (
+                                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                                    <Typography>{formatCurrency(detailDialog.listing.pricing?.askingPrice)}</Typography>
+                                                    <IconButton 
+                                                        size="small" 
+                                                        onClick={() => {
+                                                            setEditedPrice(detailDialog.listing.pricing?.askingPrice || '')
+                                                            setIsEditingPrice(true)
+                                                        }}
+                                                    >
+                                                        <Edit fontSize="small" />
+                                                    </IconButton>
+                                                </Box>
+                                            )}
+                                        </Box>
+                                        <Typography><strong>City:</strong> {detailDialog.listing.location?.city || '—'}</Typography>
+                                        <Typography><strong>State:</strong> {detailDialog.listing.location?.state || '—'}</Typography>
+                                        <Typography><strong>Created:</strong> {formatDate(detailDialog.listing.createdAt)}</Typography>
+                                        {detailDialog.listing.approvedAt && (
+                                            <Typography><strong>Approved:</strong> {formatDate(detailDialog.listing.approvedAt)}</Typography>
+                                        )}
+                                    </Stack>
+                                </Grid>
+                                {detailDialog.listing.description && (
+                                    <Grid item xs={12}>
+                                        <Typography variant="subtitle2" color="textSecondary">Description</Typography>
+                                        <Divider sx={{ my: 1 }} />
+                                        <Typography>{detailDialog.listing.description}</Typography>
+                                    </Grid>
+                                )}
+                                {detailDialog.listing.rejectionReason && (
+                                    <Grid item xs={12}>
+                                        <Alert severity="error">
+                                            <strong>Rejection Reason:</strong> {detailDialog.listing.rejectionReason}
+                                        </Alert>
+                                    </Grid>
+                                )}
+                                {/* Images */}
+                                {detailDialog.listing.media?.images?.length > 0 && (
+                                    <Grid item xs={12}>
+                                        <Typography variant="subtitle2" color="textSecondary" gutterBottom>
+                                            Images ({detailDialog.listing.media.images.length})
+                                        </Typography>
+                                        <Divider sx={{ my: 1 }} />
+                                        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                                            {detailDialog.listing.media.images.map((img, idx) => (
+                                                <Box
+                                                    key={idx}
+                                                    component="img"
+                                                    src={img.url || img}
+                                                    alt={`Vehicle ${idx + 1}`}
+                                                    sx={{
+                                                        width: 120,
+                                                        height: 90,
+                                                        objectFit: 'cover',
+                                                        borderRadius: 1,
+                                                        border: '1px solid #e0e0e0',
+                                                    }}
+                                                />
+                                            ))}
+                                        </Box>
+                                    </Grid>
+                                )}
+                                {/* Seller KYC Verification */}
+                                <Grid item xs={12}>
+                                    <Typography variant="subtitle2" color="textSecondary">Seller KYC Verification</Typography>
+                                    <Divider sx={{ my: 1 }} />
+                                    <Stack spacing={1}>
+                                        <Typography variant="body2">
+                                            <strong>Seller:</strong> {detailDialog.listing.sellerId?.profile?.name || detailDialog.listing.sellerId?.email || '—'}
+                                        </Typography>
+                                        <Stack direction="row" spacing={1.5} flexWrap="wrap">
+                                            {(() => {
+                                                const seller = detailDialog.listing.sellerId
+                                                const panDoc = seller?.sellerProfile?.kycDocuments?.pan
+                                                const aadhaarDoc = seller?.sellerProfile?.kycDocuments?.aadhaar
+                                                return (
+                                                    <>
+                                                        <Chip
+                                                            icon={panDoc?.verified ? <VerifiedUser /> : <Warning />}
+                                                            label={panDoc?.verified
+                                                                ? `PAN Verified${panDoc?.panNumber ? ' (XXXX' + panDoc.panNumber.slice(-4) + ')' : ''}`
+                                                                : 'PAN Not Verified'}
+                                                            color={panDoc?.verified ? 'success' : 'warning'}
+                                                            variant="outlined"
+                                                        />
+                                                        <Chip
+                                                            icon={aadhaarDoc?.verified ? <VerifiedUser /> : <Warning />}
+                                                            label={aadhaarDoc?.verified ? 'Aadhaar Verified' : 'Aadhaar Not Verified'}
+                                                            color={aadhaarDoc?.verified ? 'success' : 'warning'}
+                                                            variant="outlined"
+                                                        />
+                                                    </>
+                                                )
+                                            })()}
+                                        </Stack>
+                                        {detailDialog.listing.sellerId?.sellerProfile?.kycDocuments?.pan?.verifiedAt && (
+                                            <Typography variant="caption" color="textSecondary">
+                                                PAN verified on: {formatDate(detailDialog.listing.sellerId.sellerProfile.kycDocuments.pan.verifiedAt)}
+                                            </Typography>
+                                        )}
+                                        {detailDialog.listing.sellerId?.sellerProfile?.kycDocuments?.aadhaar?.verifiedAt && (
+                                            <Typography variant="caption" color="textSecondary">
+                                                Aadhaar verified on: {formatDate(detailDialog.listing.sellerId.sellerProfile.kycDocuments.aadhaar.verifiedAt)}
+                                            </Typography>
+                                        )}
+                                    </Stack>
+                                </Grid>
+                            </Grid>
+                        </DialogContent>
+                        {detailDialog.listing.status === LISTING_STATUS.PENDING_APPROVAL && (
+                            <DialogActions sx={{ p: 2, gap: 1 }}>
+                                <Button
+                                    variant="contained"
+                                    color="success"
+                                    startIcon={<CheckCircle />}
+                                    onClick={() => handleApprove(detailDialog.listing)}
+                                    size="large"
+                                >
+                                    Approve Listing
+                                </Button>
+                                <Button
+                                    variant="contained"
+                                    color="error"
+                                    startIcon={<Cancel />}
+                                    onClick={() => handleReject(detailDialog.listing)}
+                                    size="large"
+                                >
+                                    Reject Listing
+                                </Button>
+                            </DialogActions>
+                        )}
+                    </>
+                )}
+            </Dialog>
+
+            {/* ========== Approve/Reject Confirmation Dialog ========== */}
             <Dialog open={actionDialog.open} onClose={() => setActionDialog({ open: false, type: null })}>
                 <DialogTitle>
                     {actionDialog.type === 'approve' ? 'Approve Listing' : 'Reject Listing'}
                 </DialogTitle>
                 <DialogContent sx={{ minWidth: 400 }}>
+                    {selectedListing && (
+                        <Alert severity="info" sx={{ mb: 2 }}>
+                            <strong>{selectedListing.vehicle?.brand} {selectedListing.vehicle?.model}</strong> ({selectedListing.vehicle?.year})
+                            — {formatCurrency(selectedListing.pricing?.askingPrice)}
+                        </Alert>
+                    )}
                     <Typography variant="body2" color="textSecondary" paragraph>
                         {actionDialog.type === 'approve'
-                            ? 'Are you sure you want to approve this listing?'
-                            : 'Please provide a reason for rejection:'}
+                            ? 'This listing will become live and visible to all buyers immediately.'
+                            : 'Please provide a reason for rejection. The seller will be notified.'}
                     </Typography>
+                    {actionDialog.type === 'approve' && (
+                        <TextField
+                            fullWidth
+                            label="Approve With Price (Rupees)"
+                            type="number"
+                            value={editedPrice}
+                            onChange={(e) => setEditedPrice(e.target.value)}
+                            sx={{ mt: 2 }}
+                            helperText="You can edit the seller's asking price before approving."
+                        />
+                    )}
                     {actionDialog.type === 'reject' && (
                         <TextField
                             fullWidth
@@ -233,7 +536,8 @@ export default function Listings() {
                             value={rejectionReason}
                             onChange={(e) => setRejectionReason(e.target.value)}
                             required
-                            sx={{ mt: 2 }}
+                            placeholder="e.g. Incomplete vehicle details, blurry images, etc."
+                            sx={{ mt: 1 }}
                         />
                     )}
                 </DialogContent>

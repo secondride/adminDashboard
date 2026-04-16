@@ -29,6 +29,7 @@ import {
     Assessment as AssessmentIcon,
     Logout as LogoutIcon,
     AccountCircle as AccountCircleIcon,
+    PhoneCallback as PhoneCallbackIcon,
 } from '@mui/icons-material'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useAuthStore, useUIStore } from '../store'
@@ -39,6 +40,7 @@ const drawerWidth = 260
 const allMenuItems = [
     { text: 'Dashboard', icon: <DashboardIcon />, path: '/', permission: 'isAdmin' },
     { text: 'Listings', icon: <ListAltIcon />, path: '/listings', permission: 'canApproveListings' },
+    { text: 'Leads', icon: <PhoneCallbackIcon />, path: '/leads', permission: 'isAdmin' },
     { text: 'Users', icon: <PeopleIcon />, path: '/users', permission: 'canManageUsers' },
     { text: 'KYC Verification', icon: <VerifiedUserIcon />, path: '/kyc', permission: 'canApproveKYC' },
     { text: 'Master Data', icon: <CategoryIcon />, path: '/master-data', permission: 'canManageMasterData' },
@@ -82,9 +84,9 @@ export default function MainLayout() {
 
     const drawer = (
         <>
-            <Toolbar>
-                <Typography variant="h6" noWrap component="div" sx={{ fontWeight: 700 }}>
-                    Vehicle Admin
+            <Toolbar sx={{ background: 'linear-gradient(135deg, #FF6B35 0%, #FF8C5A 100%)' }}>
+                <Typography variant="h6" noWrap component="div" sx={{ fontWeight: 700, color: '#fff' }}>
+                    SecondRide
                 </Typography>
             </Toolbar>
             <Divider />
