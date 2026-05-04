@@ -24,6 +24,7 @@ export const usersAPI = {
     createAdmin: (data) => apiClient.post('/admin/users/create-admin', data),
     fetchCibil: (userId, data) => apiClient.post(`/admin/users/${userId}/cibil`, data),
     getCibil: (userId) => apiClient.get(`/admin/users/${userId}/cibil`),
+    generateCibilPdf: (userId, data) => apiClient.post(`/admin/users/${userId}/cibil-pdf`, data),
 }
 
 // KYC

@@ -38,6 +38,7 @@ import {
     Assessment,
     ReceiptLong,
     AssignmentInd,
+    PictureAsPdf,
 } from '@mui/icons-material'
 import { leadsAPI, usersAPI } from '../api/endpoints'
 import { formatDate, formatCurrency, capitalize } from '../utils/helpers'
@@ -125,6 +126,22 @@ export default function Leads() {
             },
             onError: (error) => {
                 showSnackbar(error.message || 'Failed to fetch CIBIL report', 'error')
+            },
+        }
+    )
+
+    const generateCibilPdfMutation = useMutation(
+        ({ userId, pan }) => usersAPI.generateCibilPdf(userId, { pan }),
+        {
+            onSuccess: (data) => {
+                showSnackbar('CIBIL PDF generated successfully', 'success')
+                if (data.data.pdfUrl) {
+                    window.open(data.data.pdfUrl, '_blank')
+                }
+                queryClient.invalidateQueries(['cibil', selectedLead?.buyerId?._id])
+            },
+            onError: (error) => {
+                showSnackbar(error.message || 'Failed to generate CIBIL PDF', 'error')
             },
         }
     )
@@ -332,6 +349,24 @@ export default function Leads() {
                                 <CircularProgress size={16} color="inherit" />
                             ) : (
                                 <Assessment fontSize="small" />
+                            )}
+                        </IconButton>
+                    </Tooltip>
+                    <Tooltip title="Download CIBIL PDF">
+                        <IconButton
+                            size="small"
+                            color="info"
+                            onClick={() => {
+                                setSelectedLead(params.row)
+                                const pan = params.row.buyerId?.sellerProfile?.kycDocuments?.pan?.panNumber
+                                generateCibilPdfMutation.mutate({ userId: params.row.buyerId?._id, pan })
+                            }}
+                            disabled={generateCibilPdfMutation.isLoading && selectedLead?.buyerId?._id === params.row.buyerId?._id}
+                        >
+                            {generateCibilPdfMutation.isLoading && selectedLead?.buyerId?._id === params.row.buyerId?._id ? (
+                                <CircularProgress size={16} color="inherit" />
+                            ) : (
+                                <PictureAsPdf fontSize="small" />
                             )}
                         </IconButton>
                     </Tooltip>
@@ -711,6 +746,32 @@ export default function Leads() {
                                             </Typography>
                                         </Grid>
                                     </Grid>
+
+                                    <Box sx={{ mt: 2, display: 'flex', gap: 1 }}>
+                                        <Button
+                                            variant="outlined"
+                                            size="small"
+                                            color="info"
+                                            startIcon={<PictureAsPdf fontSize="small" />}
+                                            onClick={() => {
+                                                const pan = selectedLead.buyerId?.sellerProfile?.kycDocuments?.pan?.panNumber
+                                                generateCibilPdfMutation.mutate({ userId: selectedLead.buyerId?._id, pan })
+                                            }}
+                                            disabled={generateCibilPdfMutation.isLoading}
+                                        >
+                                            {generateCibilPdfMutation.isLoading ? 'Generating...' : 'Generate/Download PDF'}
+                                        </Button>
+                                        {cibilData.data.report.pdfUrl && (
+                                            <Button
+                                                variant="text"
+                                                size="small"
+                                                color="primary"
+                                                onClick={() => window.open(cibilData.data.report.pdfUrl, '_blank')}
+                                            >
+                                                View Saved PDF
+                                            </Button>
+                                        )}
+                                    </Box>
 
                                     <Divider sx={{ my: 1.5, borderStyle: 'dashed' }} />
 
