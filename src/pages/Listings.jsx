@@ -24,7 +24,7 @@ import {
     Alert,
 } from '@mui/material'
 import { DataGrid } from '@mui/x-data-grid'
-import { CheckCircle, Cancel, Visibility, Close, VerifiedUser, Warning, Edit } from '@mui/icons-material'
+import { CheckCircle, Cancel, Visibility, Close, VerifiedUser, Warning, Edit, Delete } from '@mui/icons-material'
 import { listingsAPI } from '../api/endpoints'
 import { formatDate, formatCurrency, getStatusColor, capitalize } from '../utils/helpers'
 import { useUIStore } from '../store'
@@ -89,6 +89,21 @@ export default function Listings() {
         }
     )
 
+    const deleteMutation = useMutation(
+        (id) => listingsAPI.delete(id),
+        {
+            onSuccess: () => {
+                showSnackbar('Listing deleted successfully', 'success')
+                queryClient.invalidateQueries('listings')
+                setActionDialog({ open: false, type: null })
+                setDetailDialog({ open: false, listing: null })
+            },
+            onError: (error) => {
+                showSnackbar(error.message || 'Failed to delete listing', 'error')
+            },
+        }
+    )
+
     const handleApprove = (listing) => {
         setSelectedListing(listing)
         setEditedPrice(listing.pricing?.askingPrice || '')
@@ -100,11 +115,18 @@ export default function Listings() {
         setActionDialog({ open: true, type: 'reject' })
     }
 
+    const handleDelete = (listing) => {
+        setSelectedListing(listing)
+        setActionDialog({ open: true, type: 'delete' })
+    }
+
     const handleConfirmAction = () => {
         if (actionDialog.type === 'approve') {
             approveMutation.mutate({ id: selectedListing._id, price: editedPrice })
         } else if (actionDialog.type === 'reject') {
             rejectMutation.mutate({ id: selectedListing._id, reason: rejectionReason })
+        } else if (actionDialog.type === 'delete') {
+            deleteMutation.mutate(selectedListing._id)
         }
     }
 
@@ -222,6 +244,15 @@ export default function Listings() {
                             </Tooltip>
                         </>
                     )}
+                    <Tooltip title="Delete">
+                        <IconButton
+                            size="small"
+                            color="error"
+                            onClick={() => handleDelete(params.row)}
+                        >
+                            <Delete fontSize="small" />
+                        </IconButton>
+                    </Tooltip>
                 </Box>
             ),
         },
@@ -332,6 +363,7 @@ export default function Listings() {
                                         <Typography><strong>KM Driven:</strong> {detailDialog.listing.vehicle?.kmDriven?.toLocaleString()}</Typography>
                                         <Typography><strong>Fuel Type:</strong> {capitalize(detailDialog.listing.vehicle?.fuelType || '—')}</Typography>
                                         <Typography><strong>Transmission:</strong> {capitalize(detailDialog.listing.vehicle?.transmission || '—')}</Typography>
+                                        <Typography><strong>Registration No:</strong> <span style={{ fontFamily: 'monospace', fontWeight: 600 }}>{detailDialog.listing.vehicle?.registrationNumber || '—'}</span></Typography>
                                     </Stack>
                                 </Grid>
                                 <Grid item xs={12} sm={6}>
@@ -426,6 +458,38 @@ export default function Listings() {
                                         </Box>
                                     </Grid>
                                 )}
+                                {/* Verified RTO (Vahan) Records */}
+                                {detailDialog.listing.verification?.vahanVerified && detailDialog.listing.verification?.vahanData && (
+                                    <Grid item xs={12}>
+                                        <Typography variant="subtitle2" color="textSecondary" sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                            <VerifiedUser color="success" fontSize="small" /> 
+                                            Verified RTO (Vahan) Records
+                                        </Typography>
+                                        <Divider sx={{ my: 1 }} />
+                                        <Grid container spacing={2}>
+                                            <Grid item xs={12} sm={6}>
+                                                <Stack spacing={1}>
+                                                    <Typography variant="body2"><strong>Owner Name (RC):</strong> {detailDialog.listing.verification.vahanData.ownerName || detailDialog.listing.verification.vahanData.owner_name || '—'}</Typography>
+                                                    <Typography variant="body2"><strong>Registered Brand/Model:</strong> {detailDialog.listing.verification.vahanData.makerModel || detailDialog.listing.verification.vahanData.maker_model || '—'}</Typography>
+                                                    <Typography variant="body2"><strong>Chassis Number:</strong> {detailDialog.listing.verification.vahanData.chassisNumber || detailDialog.listing.verification.vahanData.vehicle_chasi_number || '—'}</Typography>
+                                                    <Typography variant="body2"><strong>Engine Number:</strong> {detailDialog.listing.verification.vahanData.engineNumber || detailDialog.listing.verification.vahanData.vehicle_engine_number || '—'}</Typography>
+                                                    <Typography variant="body2"><strong>Fuel Type (RC):</strong> {detailDialog.listing.verification.vahanData.fuelType || detailDialog.listing.verification.vahanData.fuel_type || '—'}</Typography>
+                                                    <Typography variant="body2"><strong>RTO Color:</strong> {detailDialog.listing.verification.vahanData.color || '—'}</Typography>
+                                                </Stack>
+                                            </Grid>
+                                            <Grid item xs={12} sm={6}>
+                                                <Stack spacing={1}>
+                                                    <Typography variant="body2"><strong>Registration Date:</strong> {detailDialog.listing.verification.vahanData.registrationDate || detailDialog.listing.verification.vahanData.registration_date || '—'}</Typography>
+                                                    <Typography variant="body2"><strong>Fitness Valid Upto:</strong> {detailDialog.listing.verification.vahanData.fitnessUpTo || detailDialog.listing.verification.vahanData.fit_up_to || '—'}</Typography>
+                                                    <Typography variant="body2"><strong>Insurance Valid Upto:</strong> {detailDialog.listing.verification.vahanData.insuranceUpTo || detailDialog.listing.verification.vahanData.insurance_upto || '—'}</Typography>
+                                                    <Typography variant="body2"><strong>BS Norms:</strong> {detailDialog.listing.verification.vahanData.normsType || detailDialog.listing.verification.vahanData.norms_type || '—'}</Typography>
+                                                    <Typography variant="body2"><strong>RC Status:</strong> {detailDialog.listing.verification.vahanData.rcStatus || detailDialog.listing.verification.vahanData.rc_status || '—'}</Typography>
+                                                    <Typography variant="body2"><strong>Verified At:</strong> {formatDate(detailDialog.listing.verification.verifiedAt || detailDialog.listing.verification.vahanData.verifiedAt)}</Typography>
+                                                </Stack>
+                                            </Grid>
+                                        </Grid>
+                                    </Grid>
+                                )}
                                 {/* Seller KYC Verification */}
                                 <Grid item xs={12}>
                                     <Typography variant="subtitle2" color="textSecondary">Seller KYC Verification</Typography>
@@ -444,7 +508,7 @@ export default function Listings() {
                                                         <Chip
                                                             icon={panDoc?.verified ? <VerifiedUser /> : <Warning />}
                                                             label={panDoc?.verified
-                                                                ? `PAN Verified${panDoc?.panNumber ? ' (XXXX' + panDoc.panNumber.slice(-4) + ')' : ''}`
+                                                                ? `PAN Verified${panDoc?.panNumber ? ' (' + panDoc.panNumber + ')' : ''}`
                                                                 : 'PAN Not Verified'}
                                                             color={panDoc?.verified ? 'success' : 'warning'}
                                                             variant="outlined"
@@ -502,7 +566,11 @@ export default function Listings() {
             {/* ========== Approve/Reject Confirmation Dialog ========== */}
             <Dialog open={actionDialog.open} onClose={() => setActionDialog({ open: false, type: null })}>
                 <DialogTitle>
-                    {actionDialog.type === 'approve' ? 'Approve Listing' : 'Reject Listing'}
+                    {actionDialog.type === 'approve'
+                        ? 'Approve Listing'
+                        : actionDialog.type === 'delete'
+                            ? 'Delete Listing'
+                            : 'Reject Listing'}
                 </DialogTitle>
                 <DialogContent sx={{ minWidth: 400 }}>
                     {selectedListing && (
@@ -514,7 +582,9 @@ export default function Listings() {
                     <Typography variant="body2" color="textSecondary" paragraph>
                         {actionDialog.type === 'approve'
                             ? 'This listing will become live and visible to all buyers immediately.'
-                            : 'Please provide a reason for rejection. The seller will be notified.'}
+                            : actionDialog.type === 'delete'
+                                ? 'This will permanently delete the car listing from the app. This action cannot be undone.'
+                                : 'Please provide a reason for rejection. The seller will be notified.'}
                     </Typography>
                     {actionDialog.type === 'approve' && (
                         <TextField
@@ -551,14 +621,17 @@ export default function Listings() {
                         disabled={
                             approveMutation.isLoading ||
                             rejectMutation.isLoading ||
+                            deleteMutation.isLoading ||
                             (actionDialog.type === 'reject' && !rejectionReason)
                         }
                         color={actionDialog.type === 'approve' ? 'success' : 'error'}
                     >
-                        {approveMutation.isLoading || rejectMutation.isLoading ? (
+                        {approveMutation.isLoading || rejectMutation.isLoading || deleteMutation.isLoading ? (
                             <CircularProgress size={20} />
                         ) : actionDialog.type === 'approve' ? (
                             'Approve'
+                        ) : actionDialog.type === 'delete' ? (
+                            'Delete'
                         ) : (
                             'Reject'
                         )}

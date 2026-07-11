@@ -12,6 +12,7 @@ export const listingsAPI = {
     update: (id, data) => apiClient.put(`/admin/listings/${id}`, data),
     approve: (id, data) => apiClient.put(`/admin/listings/${id}/approve`, data),
     reject: (id, data) => apiClient.put(`/admin/listings/${id}/reject`, data),
+    delete: (id) => apiClient.delete(`/admin/listings/${id}`),
 }
 
 // Users
