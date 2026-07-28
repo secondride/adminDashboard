@@ -251,11 +251,20 @@ export default function Leads() {
         {
             field: 'seller',
             headerName: 'Seller',
-            width: 150,
+            flex: 1,
+            minWidth: 180,
             renderCell: (params) => (
-                <Typography variant="body2">
-                    {params.row.sellerId?.profile?.name || params.row.sellerId?.phone || 'N/A'}
-                </Typography>
+                <Box>
+                    <Typography variant="body2" fontWeight={500}>
+                        {params.row.sellerId?.profile?.name || 'N/A'}
+                    </Typography>
+                    <Typography variant="caption" color="textSecondary">
+                        {params.row.sellerId?.phone
+                            ? (params.row.sellerId.phone.startsWith('+') ? '' : '+91 ') +
+                            params.row.sellerId.phone.replace(/^\+91\s?/, '').replace(/(\d{5})(\d{5})/, '$1 $2')
+                            : ''}
+                    </Typography>
+                </Box>
             ),
         },
         {
@@ -573,8 +582,18 @@ export default function Leads() {
                                         Seller
                                     </Typography>
                                     <Typography fontWeight={500} sx={{ mt: 0.5 }}>
-                                        {selectedLead.sellerId?.profile?.name || selectedLead.sellerId?.phone}
+                                        {selectedLead.sellerId?.profile?.name || 'N/A'}
                                     </Typography>
+                                    {selectedLead.sellerId?.phone && (
+                                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.5 }}>
+                                            <Phone fontSize="small" color="action" />
+                                            <Typography variant="body2">
+                                                {selectedLead.sellerId.phone.startsWith('+')
+                                                    ? selectedLead.sellerId.phone
+                                                    : `+91 ${selectedLead.sellerId.phone}`}
+                                            </Typography>
+                                        </Box>
+                                    )}
                                 </Grid>
                             </Grid>
 
