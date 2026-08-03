@@ -208,18 +208,23 @@ export default function Leads() {
         {
             field: 'buyer',
             headerName: 'Buyer',
-            flex: 1,
-            minWidth: 180,
+            flex: 1.2,
+            minWidth: 200,
             renderCell: (params) => (
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                    <Avatar sx={{ width: 32, height: 32, bgcolor: 'primary.main' }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, width: '100%', minWidth: 0, pr: 1 }}>
+                    <Avatar sx={{ width: 32, height: 32, bgcolor: 'primary.main', flexShrink: 0 }}>
                         {params.row.buyerId?.profile?.name?.charAt(0) || 'B'}
                     </Avatar>
-                    <Box>
-                        <Typography variant="body2" fontWeight={500}>
+                    <Box sx={{ minWidth: 0, overflow: 'hidden' }}>
+                        <Typography
+                            variant="body2"
+                            fontWeight={500}
+                            noWrap
+                            title={params.row.buyerId?.profile?.name || 'N/A'}
+                        >
                             {params.row.buyerId?.profile?.name || 'N/A'}
                         </Typography>
-                        <Typography variant="caption" color="textSecondary">
+                        <Typography variant="caption" color="textSecondary" noWrap display="block">
                             {params.row.buyerId?.phone
                                 ? (params.row.buyerId.phone.startsWith('+') ? '' : '+91 ') +
                                 params.row.buyerId.phone.replace(/^\+91\s?/, '').replace(/(\d{5})(\d{5})/, '$1 $2')
@@ -232,16 +237,22 @@ export default function Leads() {
         {
             field: 'vehicle',
             headerName: 'Vehicle',
-            flex: 1,
+            flex: 1.1,
             minWidth: 180,
             renderCell: (params) => {
                 const listing = params.row.listingId
+                const vehicleName = `${listing?.vehicle?.brand || ''} ${listing?.vehicle?.model || ''}`.trim()
                 return (
-                    <Box>
-                        <Typography variant="body2" fontWeight={500}>
-                            {listing?.vehicle?.brand} {listing?.vehicle?.model}
+                    <Box sx={{ width: '100%', minWidth: 0, overflow: 'hidden', pr: 1 }}>
+                        <Typography
+                            variant="body2"
+                            fontWeight={500}
+                            noWrap
+                            title={vehicleName || 'N/A'}
+                        >
+                            {vehicleName || 'N/A'}
                         </Typography>
-                        <Typography variant="caption" color="textSecondary">
+                        <Typography variant="caption" color="textSecondary" noWrap display="block">
                             {formatCurrency(listing?.pricing?.askingPrice)}
                         </Typography>
                     </Box>
@@ -251,14 +262,19 @@ export default function Leads() {
         {
             field: 'seller',
             headerName: 'Seller',
-            flex: 1,
-            minWidth: 180,
+            flex: 1.2,
+            minWidth: 200,
             renderCell: (params) => (
-                <Box>
-                    <Typography variant="body2" fontWeight={500}>
+                <Box sx={{ width: '100%', minWidth: 0, overflow: 'hidden', pr: 1 }}>
+                    <Typography
+                        variant="body2"
+                        fontWeight={500}
+                        noWrap
+                        title={params.row.sellerId?.profile?.name || 'N/A'}
+                    >
                         {params.row.sellerId?.profile?.name || 'N/A'}
                     </Typography>
-                    <Typography variant="caption" color="textSecondary">
+                    <Typography variant="caption" color="textSecondary" noWrap display="block">
                         {params.row.sellerId?.phone
                             ? (params.row.sellerId.phone.startsWith('+') ? '' : '+91 ') +
                             params.row.sellerId.phone.replace(/^\+91\s?/, '').replace(/(\d{5})(\d{5})/, '$1 $2')
@@ -474,7 +490,11 @@ export default function Leads() {
                         '& .MuiDataGrid-cell': {
                             display: 'flex',
                             alignItems: 'center',
-                            overflow: 'visible',
+                            overflow: 'hidden',
+                        },
+                        '& .MuiDataGrid-cellContent': {
+                            overflow: 'hidden',
+                            width: '100%',
                         },
                         '& .MuiDataGrid-row': {
                             minHeight: '65px !important',

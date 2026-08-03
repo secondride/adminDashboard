@@ -363,6 +363,7 @@ export default function Listings() {
                                         <Typography><strong>KM Driven:</strong> {detailDialog.listing.vehicle?.kmDriven?.toLocaleString()}</Typography>
                                         <Typography><strong>Fuel Type:</strong> {capitalize(detailDialog.listing.vehicle?.fuelType || '—')}</Typography>
                                         <Typography><strong>Transmission:</strong> {capitalize(detailDialog.listing.vehicle?.transmission || '—')}</Typography>
+                                        <Typography><strong>Owners:</strong> {detailDialog.listing.vehicle?.owners ?? detailDialog.listing.verification?.vahanData?.ownerNumber ?? '—'}</Typography>
                                         <Typography><strong>Registration No:</strong> <span style={{ fontFamily: 'monospace', fontWeight: 600 }}>{detailDialog.listing.vehicle?.registrationNumber || '—'}</span></Typography>
                                     </Stack>
                                 </Grid>
@@ -470,23 +471,40 @@ export default function Listings() {
                                             <Grid item xs={12} sm={6}>
                                                 <Stack spacing={1}>
                                                     <Typography variant="body2"><strong>Owner Name (RC):</strong> {detailDialog.listing.verification.vahanData.ownerName || detailDialog.listing.verification.vahanData.owner_name || '—'}</Typography>
+                                                    <Typography variant="body2"><strong>Owner Serial No. (RC):</strong> {detailDialog.listing.verification.vahanData.ownerNumber ?? detailDialog.listing.verification.vahanData.owner_number ?? detailDialog.listing.vehicle?.owners ?? '—'}</Typography>
+                                                    <Typography variant="body2"><strong>Father Name:</strong> {detailDialog.listing.verification.vahanData.fatherName || detailDialog.listing.verification.vahanData.father_name || '—'}</Typography>
                                                     <Typography variant="body2"><strong>Registered Brand/Model:</strong> {detailDialog.listing.verification.vahanData.makerModel || detailDialog.listing.verification.vahanData.maker_model || '—'}</Typography>
+                                                    <Typography variant="body2"><strong>Maker:</strong> {detailDialog.listing.verification.vahanData.makerDescription || detailDialog.listing.verification.vahanData.maker_description || '—'}</Typography>
                                                     <Typography variant="body2"><strong>Chassis Number:</strong> {detailDialog.listing.verification.vahanData.chassisNumber || detailDialog.listing.verification.vahanData.vehicle_chasi_number || '—'}</Typography>
                                                     <Typography variant="body2"><strong>Engine Number:</strong> {detailDialog.listing.verification.vahanData.engineNumber || detailDialog.listing.verification.vahanData.vehicle_engine_number || '—'}</Typography>
                                                     <Typography variant="body2"><strong>Fuel Type (RC):</strong> {detailDialog.listing.verification.vahanData.fuelType || detailDialog.listing.verification.vahanData.fuel_type || '—'}</Typography>
                                                     <Typography variant="body2"><strong>RTO Color:</strong> {detailDialog.listing.verification.vahanData.color || '—'}</Typography>
+                                                    <Typography variant="body2"><strong>Body Type:</strong> {detailDialog.listing.verification.vahanData.bodyType || detailDialog.listing.verification.vahanData.body_type || '—'}</Typography>
+                                                    <Typography variant="body2"><strong>Seat Capacity:</strong> {detailDialog.listing.verification.vahanData.seatCapacity || detailDialog.listing.verification.vahanData.seat_capacity || '—'}</Typography>
+                                                    <Typography variant="body2"><strong>Cubic Capacity:</strong> {detailDialog.listing.verification.vahanData.cubicCapacity || detailDialog.listing.verification.vahanData.cubic_capacity || '—'}</Typography>
                                                 </Stack>
                                             </Grid>
                                             <Grid item xs={12} sm={6}>
                                                 <Stack spacing={1}>
                                                     <Typography variant="body2"><strong>Registration Date:</strong> {detailDialog.listing.verification.vahanData.registrationDate || detailDialog.listing.verification.vahanData.registration_date || '—'}</Typography>
+                                                    <Typography variant="body2"><strong>Registered At:</strong> {detailDialog.listing.verification.vahanData.registeredAt || detailDialog.listing.verification.vahanData.registered_at || '—'}</Typography>
+                                                    <Typography variant="body2"><strong>Manufacturing Date:</strong> {detailDialog.listing.verification.vahanData.manufacturingDate || detailDialog.listing.verification.vahanData.manufacturing_date || '—'}</Typography>
                                                     <Typography variant="body2"><strong>Fitness Valid Upto:</strong> {detailDialog.listing.verification.vahanData.fitnessUpTo || detailDialog.listing.verification.vahanData.fit_up_to || '—'}</Typography>
                                                     <Typography variant="body2"><strong>Insurance Valid Upto:</strong> {detailDialog.listing.verification.vahanData.insuranceUpTo || detailDialog.listing.verification.vahanData.insurance_upto || '—'}</Typography>
+                                                    <Typography variant="body2"><strong>Insurance Company:</strong> {detailDialog.listing.verification.vahanData.insuranceCompany || detailDialog.listing.verification.vahanData.insurance_company || '—'}</Typography>
+                                                    <Typography variant="body2"><strong>PUCC Upto:</strong> {detailDialog.listing.verification.vahanData.puccUpTo || detailDialog.listing.verification.vahanData.pucc_upto || '—'}</Typography>
+                                                    <Typography variant="body2"><strong>Tax Upto:</strong> {detailDialog.listing.verification.vahanData.taxUpTo || detailDialog.listing.verification.vahanData.tax_upto || '—'}</Typography>
                                                     <Typography variant="body2"><strong>BS Norms:</strong> {detailDialog.listing.verification.vahanData.normsType || detailDialog.listing.verification.vahanData.norms_type || '—'}</Typography>
                                                     <Typography variant="body2"><strong>RC Status:</strong> {detailDialog.listing.verification.vahanData.rcStatus || detailDialog.listing.verification.vahanData.rc_status || '—'}</Typography>
+                                                    <Typography variant="body2"><strong>Financed:</strong> {detailDialog.listing.verification.vahanData.financed === true ? 'Yes' : detailDialog.listing.verification.vahanData.financed === false ? 'No' : '—'}</Typography>
                                                     <Typography variant="body2"><strong>Verified At:</strong> {formatDate(detailDialog.listing.verification.verifiedAt || detailDialog.listing.verification.vahanData.verifiedAt)}</Typography>
                                                 </Stack>
                                             </Grid>
+                                            {(detailDialog.listing.verification.vahanData.presentAddress || detailDialog.listing.verification.vahanData.present_address) && (
+                                                <Grid item xs={12}>
+                                                    <Typography variant="body2"><strong>Present Address (RC):</strong> {detailDialog.listing.verification.vahanData.presentAddress || detailDialog.listing.verification.vahanData.present_address}</Typography>
+                                                </Grid>
+                                            )}
                                         </Grid>
                                     </Grid>
                                 )}
