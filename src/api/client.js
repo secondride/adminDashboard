@@ -1,11 +1,19 @@
 import axios from 'axios'
 
+// Controlled by admin-dashboard/.env.local → VITE_API_BASE_URL
+const apiBaseUrl =
+    import.meta.env.VITE_API_BASE_URL || 'https://backend.secondride.in/api/v1'
+
 const apiClient = axios.create({
-    baseURL: 'https://backend.secondride.in/api/v1',
+    baseURL: apiBaseUrl,
     headers: {
         'Content-Type': 'application/json',
     },
 })
+
+if (import.meta.env.DEV) {
+    console.info('[admin-api] baseURL =', apiBaseUrl)
+}
 
 // Request interceptor
 apiClient.interceptors.request.use(

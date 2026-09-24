@@ -23,6 +23,7 @@ import {
     Grid,
     Avatar,
     Divider,
+    InputAdornment,
 } from '@mui/material'
 import { DataGrid } from '@mui/x-data-grid'
 import {
@@ -39,9 +40,10 @@ import {
     ReceiptLong,
     AssignmentInd,
     PictureAsPdf,
+    Search,
 } from '@mui/icons-material'
 import { leadsAPI, usersAPI } from '../api/endpoints'
-import { formatDate, formatCurrency, capitalize } from '../utils/helpers'
+import { formatDate, formatCurrency, capitalize, getLeadPartyName, getLeadPartyPhone, formatPhone } from '../utils/helpers'
 import { useUIStore } from '../store'
 
 const LEAD_STATUS = {
@@ -85,6 +87,7 @@ export default function Leads() {
     const [page, setPage] = useState(0)
     const [pageSize, setPageSize] = useState(10)
     const [statusFilter, setStatusFilter] = useState('')
+    const [search, setSearch] = useState('')
     const [selectedLead, setSelectedLead] = useState(null)
     const [detailDialogOpen, setDetailDialogOpen] = useState(false)
     const [statusDialogOpen, setStatusDialogOpen] = useState(false)
@@ -94,8 +97,13 @@ export default function Leads() {
     const [statusNotes, setStatusNotes] = useState('')
 
     const { data, isLoading } = useQuery(
-        ['leads', page + 1, pageSize, statusFilter],
-        () => leadsAPI.getAll({ status: statusFilter, page: page + 1, limit: pageSize })
+        ['leads', page + 1, pageSize, statusFilter, search],
+        () => leadsAPI.getAll({
+            status: statusFilter || undefined,
+            search: search.trim() || undefined,
+            page: page + 1,
+            limit: pageSize,
+        })
     )
 
     const updateStatusMutation = useMutation(
@@ -210,29 +218,30 @@ export default function Leads() {
             headerName: 'Buyer',
             flex: 1.2,
             minWidth: 200,
-            renderCell: (params) => (
+            renderCell: (params) => {
+                const name = getLeadPartyName(params.row.buyerId, params.row)
+                const phone = formatPhone(getLeadPartyPhone(params.row.buyerId, params.row))
+                return (
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, width: '100%', minWidth: 0, pr: 1 }}>
                     <Avatar sx={{ width: 32, height: 32, bgcolor: 'primary.main', flexShrink: 0 }}>
-                        {params.row.buyerId?.profile?.name?.charAt(0) || 'B'}
+                        {name?.charAt(0) || 'B'}
                     </Avatar>
                     <Box sx={{ minWidth: 0, overflow: 'hidden' }}>
                         <Typography
                             variant="body2"
                             fontWeight={500}
                             noWrap
-                            title={params.row.buyerId?.profile?.name || 'N/A'}
+                            title={name}
                         >
-                            {params.row.buyerId?.profile?.name || 'N/A'}
+                            {name}
                         </Typography>
                         <Typography variant="caption" color="textSecondary" noWrap display="block">
-                            {params.row.buyerId?.phone
-                                ? (params.row.buyerId.phone.startsWith('+') ? '' : '+91 ') +
-                                params.row.buyerId.phone.replace(/^\+91\s?/, '').replace(/(\d{5})(\d{5})/, '$1 $2')
-                                : ''}
+                            {phone}
                         </Typography>
                     </Box>
                 </Box>
-            ),
+                )
+            },
         },
         {
             field: 'vehicle',
@@ -264,24 +273,25 @@ export default function Leads() {
             headerName: 'Seller',
             flex: 1.2,
             minWidth: 200,
-            renderCell: (params) => (
+            renderCell: (params) => {
+                const name = getLeadPartyName(params.row.sellerId, params.row)
+                const phone = formatPhone(getLeadPartyPhone(params.row.sellerId, params.row))
+                return (
                 <Box sx={{ width: '100%', minWidth: 0, overflow: 'hidden', pr: 1 }}>
                     <Typography
                         variant="body2"
                         fontWeight={500}
                         noWrap
-                        title={params.row.sellerId?.profile?.name || 'N/A'}
+                        title={name}
                     >
-                        {params.row.sellerId?.profile?.name || 'N/A'}
+                        {name}
                     </Typography>
                     <Typography variant="caption" color="textSecondary" noWrap display="block">
-                        {params.row.sellerId?.phone
-                            ? (params.row.sellerId.phone.startsWith('+') ? '' : '+91 ') +
-                            params.row.sellerId.phone.replace(/^\+91\s?/, '').replace(/(\d{5})(\d{5})/, '$1 $2')
-                            : ''}
+                        {phone}
                     </Typography>
                 </Box>
-            ),
+                )
+            },
         },
         {
             field: 'type',
@@ -402,7 +412,7 @@ export default function Leads() {
 
     return (
         <Box>
-            <Box sx={{ mb: 3, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Box sx={{ mb: 3, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2 }}>
                 <Box>
                     <Typography variant="h4" fontWeight={700} gutterBottom>
                         Leads & Callbacks
@@ -411,19 +421,35 @@ export default function Leads() {
                         Manage buyer callback requests and interests
                     </Typography>
                 </Box>
-                <FormControl size="small" sx={{ minWidth: 180 }}>
-                    <InputLabel>Status Filter</InputLabel>
-                    <Select
-                        value={statusFilter}
-                        label="Status Filter"
-                        onChange={(e) => setStatusFilter(e.target.value)}
-                    >
-                        <MenuItem value="">All</MenuItem>
-                        <MenuItem value={LEAD_STATUS.NEW}>New</MenuItem>
-                        <MenuItem value={LEAD_STATUS.CONTACTED}>Contacted</MenuItem>
-                        <MenuItem value={LEAD_STATUS.CLOSED}>Closed</MenuItem>
-                    </Select>
-                </FormControl>
+                <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <TextField
+                        size="small"
+                        placeholder="Search buyer, seller, vehicle, phone..."
+                        value={search}
+                        onChange={(e) => { setSearch(e.target.value); setPage(0); }}
+                        sx={{ minWidth: 280 }}
+                        InputProps={{
+                            startAdornment: (
+                                <InputAdornment position="start">
+                                    <Search fontSize="small" color="action" />
+                                </InputAdornment>
+                            ),
+                        }}
+                    />
+                    <FormControl size="small" sx={{ minWidth: 180 }}>
+                        <InputLabel>Status Filter</InputLabel>
+                        <Select
+                            value={statusFilter}
+                            label="Status Filter"
+                            onChange={(e) => { setStatusFilter(e.target.value); setPage(0); }}
+                        >
+                            <MenuItem value="">All</MenuItem>
+                            <MenuItem value={LEAD_STATUS.NEW}>New</MenuItem>
+                            <MenuItem value={LEAD_STATUS.CONTACTED}>Contacted</MenuItem>
+                            <MenuItem value={LEAD_STATUS.CLOSED}>Closed</MenuItem>
+                        </Select>
+                    </FormControl>
+                </Box>
             </Box>
 
             {/* Stats Cards */}

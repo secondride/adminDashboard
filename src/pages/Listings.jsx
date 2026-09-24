@@ -22,11 +22,12 @@ import {
     Divider,
     Stack,
     Alert,
+    InputAdornment,
 } from '@mui/material'
 import { DataGrid } from '@mui/x-data-grid'
-import { CheckCircle, Cancel, Visibility, Close, VerifiedUser, Warning, Edit, Delete } from '@mui/icons-material'
+import { CheckCircle, Cancel, Visibility, Close, VerifiedUser, Warning, Edit, Delete, Search } from '@mui/icons-material'
 import { listingsAPI } from '../api/endpoints'
-import { formatDate, formatCurrency, getStatusColor, capitalize } from '../utils/helpers'
+import { formatDate, formatCurrency, getStatusColor, capitalize, getUserDisplayName, getUserPhone, formatPhone } from '../utils/helpers'
 import { useUIStore } from '../store'
 import { LISTING_STATUS } from '../constants'
 
@@ -37,6 +38,7 @@ export default function Listings() {
     const [page, setPage] = useState(0)
     const [pageSize, setPageSize] = useState(10)
     const [statusFilter, setStatusFilter] = useState('')
+    const [search, setSearch] = useState('')
     const [selectedListing, setSelectedListing] = useState(null)
     const [actionDialog, setActionDialog] = useState({ open: false, type: null })
     const [detailDialog, setDetailDialog] = useState({ open: false, listing: null })
@@ -45,8 +47,13 @@ export default function Listings() {
     const [isEditingPrice, setIsEditingPrice] = useState(false)
 
     const { data, isLoading } = useQuery(
-        ['listings', page + 1, pageSize, statusFilter],
-        () => listingsAPI.getAll({ status: statusFilter, page: page + 1, limit: pageSize })
+        ['listings', page + 1, pageSize, statusFilter, search],
+        () => listingsAPI.getAll({
+            status: statusFilter || undefined,
+            search: search.trim() || undefined,
+            page: page + 1,
+            limit: pageSize,
+        })
     )
 
     const approveMutation = useMutation((data) => listingsAPI.approve(data.id, { updatedPrice: data.price }), {
@@ -199,12 +206,24 @@ export default function Listings() {
         {
             field: 'seller',
             headerName: 'Seller',
-            width: 130,
-            renderCell: (params) => (
-                <Typography variant="body2" noWrap>
-                    {params.row.sellerId?.profile?.name || params.row.sellerId?.email || '—'}
-                </Typography>
-            ),
+            width: 180,
+            renderCell: (params) => {
+                const seller = params.row.sellerId
+                const name = getUserDisplayName(seller)
+                const phone = formatPhone(getUserPhone(seller))
+                return (
+                    <Box sx={{ minWidth: 0, overflow: 'hidden' }}>
+                        <Typography variant="body2" noWrap title={name}>
+                            {name}
+                        </Typography>
+                        {phone ? (
+                            <Typography variant="caption" color="textSecondary" noWrap display="block">
+                                {phone}
+                            </Typography>
+                        ) : null}
+                    </Box>
+                )
+            },
         },
         {
             field: 'actions',
@@ -273,7 +292,21 @@ export default function Listings() {
                         Manage and approve vehicle listings
                     </Typography>
                 </Box>
-                <Stack direction="row" spacing={2} alignItems="center">
+                <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" useFlexGap>
+                    <TextField
+                        size="small"
+                        placeholder="Search brand, model, seller, phone..."
+                        value={search}
+                        onChange={(e) => { setSearch(e.target.value); setPage(0); }}
+                        sx={{ minWidth: 260 }}
+                        InputProps={{
+                            startAdornment: (
+                                <InputAdornment position="start">
+                                    <Search fontSize="small" color="action" />
+                                </InputAdornment>
+                            ),
+                        }}
+                    />
                     {statusFilter === '' && pendingCount > 0 && (
                         <Chip
                             label={`${pendingCount} pending on this page`}
@@ -514,7 +547,11 @@ export default function Listings() {
                                     <Divider sx={{ my: 1 }} />
                                     <Stack spacing={1}>
                                         <Typography variant="body2">
-                                            <strong>Seller:</strong> {detailDialog.listing.sellerId?.profile?.name || detailDialog.listing.sellerId?.email || '—'}
+                                            <strong>Seller:</strong>{' '}
+                                            {getUserDisplayName(detailDialog.listing.sellerId)}
+                                            {getUserPhone(detailDialog.listing.sellerId)
+                                                ? ` (${formatPhone(getUserPhone(detailDialog.listing.sellerId))})`
+                                                : ''}
                                         </Typography>
                                         <Stack direction="row" spacing={1.5} flexWrap="wrap">
                                             {(() => {

@@ -19,11 +19,12 @@ import {
     TextField,
     Alert,
     CircularProgress,
+    InputAdornment,
 } from '@mui/material'
 import { DataGrid } from '@mui/x-data-grid'
-import { Block, Add, ContentCopy } from '@mui/icons-material'
+import { Block, Add, ContentCopy, Search } from '@mui/icons-material'
 import { usersAPI } from '../api/endpoints'
-import { formatDate, getStatusColor, capitalize } from '../utils/helpers'
+import { formatDate, getStatusColor, capitalize, getUserDisplayName, getUserPhone, formatPhone } from '../utils/helpers'
 import { useUIStore } from '../store'
 import { USER_ROLES, USER_STATUS } from '../constants'
 import { usePermissions } from '../hooks/usePermissions'
@@ -37,6 +38,7 @@ export default function Users() {
     const [pageSize, setPageSize] = useState(10)
     const [roleFilter, setRoleFilter] = useState('')
     const [statusFilter, setStatusFilter] = useState('')
+    const [search, setSearch] = useState('')
     const [selectedUser, setSelectedUser] = useState(null)
     const [dialogOpen, setDialogOpen] = useState(false)
     const [createAdminDialog, setCreateAdminDialog] = useState(false)
@@ -46,8 +48,14 @@ export default function Users() {
     const [createdCredentials, setCreatedCredentials] = useState(null)
 
     const { data, isLoading } = useQuery(
-        ['users', page + 1, pageSize, roleFilter, statusFilter],
-        () => usersAPI.getAll({ role: roleFilter, status: statusFilter, page: page + 1, limit: pageSize })
+        ['users', page + 1, pageSize, roleFilter, statusFilter, search],
+        () => usersAPI.getAll({
+            role: roleFilter || undefined,
+            status: statusFilter || undefined,
+            search: search.trim() || undefined,
+            page: page + 1,
+            limit: pageSize,
+        })
     )
 
     const statusMutation = useMutation(
@@ -121,7 +129,7 @@ export default function Users() {
             renderCell: (params) => (
                 <Box>
                     <Typography variant="body2" fontWeight={600}>
-                        {params.row.profile?.name || '-'}
+                        {getUserDisplayName(params.row)}
                     </Typography>
                     <Typography variant="caption" color="textSecondary">
                         {params.row.email}
@@ -132,8 +140,8 @@ export default function Users() {
         {
             field: 'phone',
             headerName: 'Phone',
-            width: 130,
-            renderCell: (params) => params.value || '-',
+            width: 150,
+            renderCell: (params) => formatPhone(getUserPhone(params.row)) || '-',
         },
         {
             field: 'role',
@@ -206,7 +214,21 @@ export default function Users() {
                         Manage all platform users
                     </Typography>
                 </Box>
-                <Box sx={{ display: 'flex', gap: 2, alignItems: 'center' }}>
+                <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <TextField
+                        size="small"
+                        placeholder="Search name, email, phone..."
+                        value={search}
+                        onChange={(e) => { setSearch(e.target.value); setPage(0); }}
+                        sx={{ minWidth: 240 }}
+                        InputProps={{
+                            startAdornment: (
+                                <InputAdornment position="start">
+                                    <Search fontSize="small" color="action" />
+                                </InputAdornment>
+                            ),
+                        }}
+                    />
                     {permissions.canCreateAdmin && (
                         <Button
                             variant="contained"
@@ -218,7 +240,7 @@ export default function Users() {
                     )}
                     <FormControl size="small" sx={{ minWidth: 150 }}>
                         <InputLabel>Role</InputLabel>
-                        <Select value={roleFilter} label="Role" onChange={(e) => setRoleFilter(e.target.value)}>
+                        <Select value={roleFilter} label="Role" onChange={(e) => { setRoleFilter(e.target.value); setPage(0); }}>
                             <MenuItem value="">All</MenuItem>
                             <MenuItem value={USER_ROLES.BUYER}>Buyer</MenuItem>
                             <MenuItem value={USER_ROLES.SELLER}>Seller</MenuItem>
@@ -228,7 +250,7 @@ export default function Users() {
                     </FormControl>
                     <FormControl size="small" sx={{ minWidth: 150 }}>
                         <InputLabel>Status</InputLabel>
-                        <Select value={statusFilter} label="Status" onChange={(e) => setStatusFilter(e.target.value)}>
+                        <Select value={statusFilter} label="Status" onChange={(e) => { setStatusFilter(e.target.value); setPage(0); }}>
                             <MenuItem value="">All</MenuItem>
                             <MenuItem value={USER_STATUS.ACTIVE}>Active</MenuItem>
                             <MenuItem value={USER_STATUS.SUSPENDED}>Suspended</MenuItem>

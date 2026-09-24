@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useQuery } from 'react-query'
 import {
     Box,
@@ -19,14 +19,16 @@ import {
     TableContainer,
     Chip,
     TextField,
-    Divider,
+    FormControl,
+    InputLabel,
+    Select,
+    MenuItem,
+    Stack,
 } from '@mui/material'
 import { Download, TrendingUp, People, ListAlt, VerifiedUser } from '@mui/icons-material'
 import {
     BarChart,
     Bar,
-    LineChart,
-    Line,
     PieChart,
     Pie,
     Cell,
@@ -34,20 +36,55 @@ import {
     YAxis,
     CartesianGrid,
     Tooltip as RechartsTooltip,
-    Legend,
     ResponsiveContainer,
 } from 'recharts'
 import { reportsAPI, listingsAPI, usersAPI, kycAPI, leadsAPI } from '../api/endpoints'
-import { formatDate, formatCurrency, capitalize } from '../utils/helpers'
+import { formatDate, formatCurrency, capitalize, getUserDisplayName, getUserPhone, formatPhone, getLeadPartyName, getLeadPartyPhone } from '../utils/helpers'
 import { useUIStore } from '../store'
 
 const COLORS = ['#FF6B35', '#1E3A5F', '#22C55E', '#F59E0B', '#3B82F6', '#8B5CF6']
 
+const getItemDate = (item, dateField = 'createdAt') => {
+    const raw = item?.[dateField] || item?.createdAt || item?.submittedAt
+    if (!raw) return null
+    const d = new Date(raw)
+    return Number.isNaN(d.getTime()) ? null : d
+}
+
+/**
+ * Filter rows by export period: all | specific month (YYYY-MM) | specific date (YYYY-MM-DD)
+ */
+const filterByExportPeriod = (items, { mode, month, date }, dateField = 'createdAt') => {
+    if (!Array.isArray(items) || items.length === 0) return []
+    if (mode === 'all') return items
+
+    return items.filter((item) => {
+        const d = getItemDate(item, dateField)
+        if (!d) return false
+        const y = d.getFullYear()
+        const m = String(d.getMonth() + 1).padStart(2, '0')
+        const day = String(d.getDate()).padStart(2, '0')
+
+        if (mode === 'month' && month) {
+            return `${y}-${m}` === month
+        }
+        if (mode === 'date' && date) {
+            return `${y}-${m}-${day}` === date
+        }
+        return true
+    })
+}
+
+const exportPeriodSuffix = ({ mode, month, date }) => {
+    if (mode === 'month' && month) return month
+    if (mode === 'date' && date) return date
+    return new Date().toISOString().split('T')[0]
+}
+
 // Excel export utility
-const exportToExcel = (data, filename, columns) => {
+const exportToExcel = (data, filename, columns, periodLabel) => {
     if (!data || data.length === 0) {
-        alert('No data to export')
-        return
+        return false
     }
 
     // Create CSV content
@@ -69,12 +106,62 @@ const exportToExcel = (data, filename, columns) => {
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
     const link = document.createElement('a')
     link.href = URL.createObjectURL(blob)
-    link.download = `${filename}_${new Date().toISOString().split('T')[0]}.csv`
+    link.download = `${filename}_${periodLabel || new Date().toISOString().split('T')[0]}.csv`
     link.click()
+    return true
 }
 
 function TabPanel({ children, value, index }) {
     return value === index ? <Box sx={{ py: 3 }}>{children}</Box> : null
+}
+
+function ExportPeriodControls({ filter, onChange }) {
+    return (
+        <Stack
+            direction={{ xs: 'column', sm: 'row' }}
+            spacing={1.5}
+            alignItems={{ xs: 'stretch', sm: 'center' }}
+            sx={{ flexWrap: 'wrap' }}
+        >
+            <FormControl size="small" sx={{ minWidth: 150 }}>
+                <InputLabel id="export-period-label">Export Period</InputLabel>
+                <Select
+                    labelId="export-period-label"
+                    label="Export Period"
+                    value={filter.mode}
+                    onChange={(e) => onChange({ ...filter, mode: e.target.value })}
+                >
+                    <MenuItem value="all">All time</MenuItem>
+                    <MenuItem value="month">Specific month</MenuItem>
+                    <MenuItem value="date">Specific date</MenuItem>
+                </Select>
+            </FormControl>
+
+            {filter.mode === 'month' && (
+                <TextField
+                    size="small"
+                    type="month"
+                    label="Month"
+                    value={filter.month}
+                    onChange={(e) => onChange({ ...filter, month: e.target.value })}
+                    InputLabelProps={{ shrink: true }}
+                    sx={{ minWidth: 180 }}
+                />
+            )}
+
+            {filter.mode === 'date' && (
+                <TextField
+                    size="small"
+                    type="date"
+                    label="Date"
+                    value={filter.date}
+                    onChange={(e) => onChange({ ...filter, date: e.target.value })}
+                    InputLabelProps={{ shrink: true }}
+                    sx={{ minWidth: 180 }}
+                />
+            )}
+        </Stack>
+    )
 }
 
 function StatCard({ title, value, icon, color }) {
@@ -112,7 +199,14 @@ function StatCard({ title, value, icon, color }) {
 export default function Reports() {
     const { showSnackbar } = useUIStore()
     const [tab, setTab] = useState(0)
-    const [dateRange, setDateRange] = useState({ start: '', end: '' })
+    const now = new Date()
+    const defaultMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+    const defaultDate = now.toISOString().split('T')[0]
+    const [exportFilter, setExportFilter] = useState({
+        mode: 'all',
+        month: defaultMonth,
+        date: defaultDate,
+    })
 
     const { data: overview, isLoading: overviewLoading } = useQuery('overview', reportsAPI.getOverview)
     const { data: listingsData } = useQuery(['allListings'], () => listingsAPI.getAll({ limit: 1000 }))
@@ -120,8 +214,30 @@ export default function Reports() {
     const { data: kycData } = useQuery(['allKyc'], () => kycAPI.getPending())
     const { data: leadsData } = useQuery(['allLeads'], () => leadsAPI.getAll({ limit: 1000 }), {
         retry: false,
-        onError: () => { } // Silently fail if leads route not deployed
+        onError: () => { }, // Silently fail if leads route not deployed
     })
+
+    const allListings = listingsData?.listings || listingsData?.data?.listings || []
+    const allUsers = usersData?.users || usersData?.data?.users || []
+    const allKyc = kycData?.kycRequests || kycData?.data?.kycRequests || []
+    const allLeads = leadsData?.leads || leadsData?.data?.leads || []
+
+    const listings = useMemo(
+        () => filterByExportPeriod(allListings, exportFilter, 'createdAt'),
+        [allListings, exportFilter]
+    )
+    const users = useMemo(
+        () => filterByExportPeriod(allUsers, exportFilter, 'createdAt'),
+        [allUsers, exportFilter]
+    )
+    const leads = useMemo(
+        () => filterByExportPeriod(allLeads, exportFilter, 'createdAt'),
+        [allLeads, exportFilter]
+    )
+    const kyc = useMemo(
+        () => filterByExportPeriod(allKyc, exportFilter, 'submittedAt'),
+        [allKyc, exportFilter]
+    )
 
     if (overviewLoading) {
         return (
@@ -132,12 +248,9 @@ export default function Reports() {
     }
 
     const stats = overview?.data || {}
-    const listings = listingsData?.listings || listingsData?.data?.listings || []
-    const users = usersData?.users || usersData?.data?.users || []
-    const kyc = kycData?.kycRequests || kycData?.data?.kycRequests || []
-    const leads = leadsData?.leads || leadsData?.data?.leads || []
+    const periodLabel = exportPeriodSuffix(exportFilter)
 
-    // Chart data
+    // Chart data (use filtered sets so charts match export period)
     const listingsByStatus = [
         { name: 'Approved', value: listings.filter(l => l.status === 'approved').length, color: '#22C55E' },
         { name: 'Pending', value: listings.filter(l => l.status === 'pending_approval').length, color: '#F59E0B' },
@@ -151,8 +264,21 @@ export default function Reports() {
         { name: 'Admins', value: users.filter(u => u.role === 'admin' || u.role === 'superadmin').length },
     ]
 
+    const requirePeriodSelection = () => {
+        if (exportFilter.mode === 'month' && !exportFilter.month) {
+            showSnackbar('Please select a month to export', 'warning')
+            return false
+        }
+        if (exportFilter.mode === 'date' && !exportFilter.date) {
+            showSnackbar('Please select a date to export', 'warning')
+            return false
+        }
+        return true
+    }
+
     // Export handlers
     const handleExportListings = () => {
+        if (!requirePeriodSelection()) return
         const columns = [
             { label: 'ID', accessor: (row) => row._id },
             { label: 'Brand', accessor: (row) => row.vehicle?.brand || '' },
@@ -160,28 +286,33 @@ export default function Reports() {
             { label: 'Year', accessor: (row) => row.vehicle?.year || '' },
             { label: 'Price', accessor: (row) => row.pricing?.askingPrice || '' },
             { label: 'Status', accessor: (row) => row.status || '' },
-            { label: 'Seller Phone', accessor: (row) => row.sellerId?.phone || '' },
+            { label: 'Seller Name', accessor: (row) => getUserDisplayName(row.sellerId, '') },
+            { label: 'Seller Phone', accessor: (row) => getUserPhone(row.sellerId) },
             { label: 'Created', accessor: (row) => row.createdAt ? new Date(row.createdAt).toLocaleDateString() : '' },
         ]
-        exportToExcel(listings, 'listings_export', columns)
-        showSnackbar('Listings exported successfully', 'success')
+        const ok = exportToExcel(listings, 'listings_export', columns, periodLabel)
+        if (ok) showSnackbar(`Listings exported (${periodLabel})`, 'success')
+        else showSnackbar('No listings found for the selected period', 'warning')
     }
 
     const handleExportUsers = () => {
+        if (!requirePeriodSelection()) return
         const columns = [
             { label: 'ID', accessor: (row) => row._id },
-            { label: 'Name', accessor: (row) => row.profile?.name || '' },
+            { label: 'Name', accessor: (row) => getUserDisplayName(row, '') },
             { label: 'Email', accessor: (row) => row.email || '' },
-            { label: 'Phone', accessor: (row) => row.phone || '' },
+            { label: 'Phone', accessor: (row) => getUserPhone(row) },
             { label: 'Role', accessor: (row) => row.role || '' },
             { label: 'Status', accessor: (row) => row.adminMetadata?.status || 'active' },
             { label: 'Joined', accessor: (row) => row.createdAt ? new Date(row.createdAt).toLocaleDateString() : '' },
         ]
-        exportToExcel(users, 'users_export', columns)
-        showSnackbar('Users exported successfully', 'success')
+        const ok = exportToExcel(users, 'users_export', columns, periodLabel)
+        if (ok) showSnackbar(`Users exported (${periodLabel})`, 'success')
+        else showSnackbar('No users found for the selected period', 'warning')
     }
 
     const handleExportKYC = () => {
+        if (!requirePeriodSelection()) return
         const columns = [
             { label: 'User ID', accessor: (row) => row.userId || row._id },
             { label: 'Name', accessor: (row) => row.profile?.name || row.name || '' },
@@ -189,32 +320,36 @@ export default function Reports() {
             { label: 'Status', accessor: (row) => row.status || row.verificationStatus || '' },
             { label: 'Submitted', accessor: (row) => row.submittedAt ? new Date(row.submittedAt).toLocaleDateString() : '' },
         ]
-        exportToExcel(kyc, 'kyc_export', columns)
-        showSnackbar('KYC data exported successfully', 'success')
+        const ok = exportToExcel(kyc, 'kyc_export', columns, periodLabel)
+        if (ok) showSnackbar(`KYC data exported (${periodLabel})`, 'success')
+        else showSnackbar('No KYC records found for the selected period', 'warning')
     }
 
     const handleExportLeads = () => {
-        if (!leads.length) {
+        if (!requirePeriodSelection()) return
+        if (!allLeads.length) {
             showSnackbar('No leads data available. Make sure backend is deployed with leads routes.', 'warning')
             return
         }
         const columns = [
             { label: 'ID', accessor: (row) => row._id },
-            { label: 'Buyer Name', accessor: (row) => row.buyerId?.profile?.name || '' },
-            { label: 'Buyer Phone', accessor: (row) => row.buyerId?.phone || '' },
+            { label: 'Buyer Name', accessor: (row) => getLeadPartyName(row.buyerId, row, '') },
+            { label: 'Buyer Phone', accessor: (row) => getLeadPartyPhone(row.buyerId, row) },
             { label: 'Vehicle', accessor: (row) => `${row.listingId?.vehicle?.brand || ''} ${row.listingId?.vehicle?.model || ''}`.trim() },
             { label: 'Price', accessor: (row) => row.listingId?.pricing?.askingPrice || '' },
-            { label: 'Seller Name', accessor: (row) => row.sellerId?.profile?.name || '' },
+            { label: 'Seller Name', accessor: (row) => getLeadPartyName(row.sellerId, row, '') },
+            { label: 'Seller Phone', accessor: (row) => getLeadPartyPhone(row.sellerId, row) },
             { label: 'Status', accessor: (row) => row.status || '' },
             { label: 'Created', accessor: (row) => row.createdAt ? new Date(row.createdAt).toLocaleDateString() : '' },
         ]
-        exportToExcel(leads, 'leads_export', columns)
-        showSnackbar('Leads exported successfully', 'success')
+        const ok = exportToExcel(leads, 'leads_export', columns, periodLabel)
+        if (ok) showSnackbar(`Leads exported (${periodLabel})`, 'success')
+        else showSnackbar('No leads found for the selected period', 'warning')
     }
 
     return (
         <Box>
-            <Box sx={{ mb: 3, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+            <Box sx={{ mb: 3, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 2, flexWrap: 'wrap' }}>
                 <Box>
                     <Typography variant="h4" fontWeight={700} gutterBottom>
                         Reports & Analytics
@@ -223,6 +358,7 @@ export default function Reports() {
                         View platform insights and export data
                     </Typography>
                 </Box>
+                <ExportPeriodControls filter={exportFilter} onChange={setExportFilter} />
             </Box>
 
             {/* Overview Stats */}
@@ -323,7 +459,7 @@ export default function Reports() {
             {/* Listings Tab */}
             <TabPanel value={tab} index={1}>
                 <Paper sx={{ p: 3 }}>
-                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3, gap: 2, flexWrap: 'wrap' }}>
                         <Typography variant="h6" fontWeight={600}>
                             Listings Report ({listings.length} total)
                         </Typography>
@@ -341,6 +477,8 @@ export default function Reports() {
                                 <TableRow>
                                     <TableCell>ID</TableCell>
                                     <TableCell>Vehicle</TableCell>
+                                    <TableCell>Seller</TableCell>
+                                    <TableCell>Phone</TableCell>
                                     <TableCell>Price</TableCell>
                                     <TableCell>Status</TableCell>
                                     <TableCell>Created</TableCell>
@@ -355,6 +493,8 @@ export default function Reports() {
                                         <TableCell>
                                             {listing.vehicle?.brand} {listing.vehicle?.model}
                                         </TableCell>
+                                        <TableCell>{getUserDisplayName(listing.sellerId)}</TableCell>
+                                        <TableCell>{formatPhone(getUserPhone(listing.sellerId)) || '-'}</TableCell>
                                         <TableCell>{formatCurrency(listing.pricing?.askingPrice)}</TableCell>
                                         <TableCell>
                                             <Chip label={capitalize(listing.status?.replace('_', ' '))} size="small" />
@@ -376,7 +516,7 @@ export default function Reports() {
             {/* Users Tab */}
             <TabPanel value={tab} index={2}>
                 <Paper sx={{ p: 3 }}>
-                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3, gap: 2, flexWrap: 'wrap' }}>
                         <Typography variant="h6" fontWeight={600}>
                             Users Report ({users.length} total)
                         </Typography>
@@ -402,9 +542,9 @@ export default function Reports() {
                             <TableBody>
                                 {users.slice(0, 50).map((user) => (
                                     <TableRow key={user._id} hover>
-                                        <TableCell>{user.profile?.name || '-'}</TableCell>
+                                        <TableCell>{getUserDisplayName(user)}</TableCell>
                                         <TableCell>{user.email || '-'}</TableCell>
-                                        <TableCell>{user.phone || '-'}</TableCell>
+                                        <TableCell>{formatPhone(getUserPhone(user)) || '-'}</TableCell>
                                         <TableCell>
                                             <Chip
                                                 label={capitalize(user.role)}
@@ -424,7 +564,7 @@ export default function Reports() {
             {/* Leads Tab */}
             <TabPanel value={tab} index={3}>
                 <Paper sx={{ p: 3 }}>
-                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3, gap: 2, flexWrap: 'wrap' }}>
                         <Typography variant="h6" fontWeight={600}>
                             Leads Report ({leads.length} total)
                         </Typography>
@@ -432,7 +572,7 @@ export default function Reports() {
                             variant="contained"
                             startIcon={<Download />}
                             onClick={handleExportLeads}
-                            disabled={!leads.length}
+                            disabled={!allLeads.length}
                         >
                             Export to Excel
                         </Button>
@@ -456,7 +596,10 @@ export default function Reports() {
                                                 {lead._id?.slice(-8)}
                                             </TableCell>
                                             <TableCell>
-                                                {lead.buyerId?.profile?.name || lead.buyerId?.phone || '-'}
+                                                {getLeadPartyName(lead.buyerId, lead)}
+                                                {getLeadPartyPhone(lead.buyerId, lead)
+                                                    ? ` (${formatPhone(getLeadPartyPhone(lead.buyerId, lead))})`
+                                                    : ''}
                                             </TableCell>
                                             <TableCell>
                                                 {lead.listingId?.vehicle?.brand} {lead.listingId?.vehicle?.model}
@@ -477,7 +620,9 @@ export default function Reports() {
                     ) : (
                         <Box sx={{ py: 4, textAlign: 'center' }}>
                             <Typography color="textSecondary">
-                                No leads data available. Deploy backend with leads routes to enable this feature.
+                                {allLeads.length
+                                    ? 'No leads found for the selected period.'
+                                    : 'No leads data available. Deploy backend with leads routes to enable this feature.'}
                             </Typography>
                         </Box>
                     )}
@@ -487,7 +632,7 @@ export default function Reports() {
             {/* KYC Tab */}
             <TabPanel value={tab} index={4}>
                 <Paper sx={{ p: 3 }}>
-                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3, gap: 2, flexWrap: 'wrap' }}>
                         <Typography variant="h6" fontWeight={600}>
                             KYC Report ({kyc.length} pending)
                         </Typography>
@@ -495,7 +640,7 @@ export default function Reports() {
                             variant="contained"
                             startIcon={<Download />}
                             onClick={handleExportKYC}
-                            disabled={!kyc.length}
+                            disabled={!allKyc.length}
                         >
                             Export to Excel
                         </Button>
@@ -528,7 +673,9 @@ export default function Reports() {
                     ) : (
                         <Box sx={{ py: 4, textAlign: 'center' }}>
                             <Typography color="textSecondary">
-                                No pending KYC verifications
+                                {allKyc.length
+                                    ? 'No KYC records found for the selected period.'
+                                    : 'No pending KYC verifications'}
                             </Typography>
                         </Box>
                     )}

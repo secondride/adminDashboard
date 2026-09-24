@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from 'react-query'
 import {
     Box,
@@ -27,8 +27,9 @@ import {
     CircularProgress,
     Chip,
     Alert,
+    InputAdornment,
 } from '@mui/material'
-import { Edit, Delete, Add } from '@mui/icons-material'
+import { Edit, Delete, Add, Search } from '@mui/icons-material'
 import { publicAPI, masterDataAPI } from '../api/endpoints'
 import { useUIStore } from '../store'
 import { usePermissions } from '../hooks/usePermissions'
@@ -156,16 +157,62 @@ function BrandDialog({ open, onClose, editData, onSave, loading, categories }) {
 }
 
 // ============ Model Form Dialog ============
-function ModelDialog({ open, onClose, editData, onSave, loading, brands }) {
-    const [form, setForm] = useState({ name: '', brand: '' })
+function ModelDialog({ open, onClose, editData, onSave, loading, brands, categories }) {
+    const [form, setForm] = useState({ name: '', brand: '', categoryCode: '' })
+
+    const brandNameByCode = useMemo(() => {
+        const map = {}
+        brands?.forEach((b) => {
+            if (b.code) map[b.code] = b.name || ''
+        })
+        return map
+    }, [brands])
+
+    const categoryLabelByCode = useMemo(() => {
+        const map = {}
+        categories?.forEach((c) => {
+            if (c.code) map[c.code] = c.displayName || c.name || c.code
+        })
+        return map
+    }, [categories])
+
+    const selectedBrand = useMemo(() => {
+        if (!form.brand) return null
+        return brands?.find(
+            (b) => b.name === form.brand || b.code === form.brand
+        ) || null
+    }, [brands, form.brand])
+
+    const brandCategories = selectedBrand?.categories || []
 
     useEffect(() => {
         if (editData) {
-            setForm({ name: editData.name || '', brand: editData.brand || '' })
+            const brandName =
+                editData.brand ||
+                brandNameByCode[editData.brandCode] ||
+                editData.brandCode ||
+                ''
+            setForm({
+                name: editData.name || '',
+                brand: brandName,
+                categoryCode: editData.categoryCode || '',
+            })
         } else {
-            setForm({ name: '', brand: '' })
+            setForm({ name: '', brand: '', categoryCode: '' })
         }
-    }, [editData, open])
+    }, [editData, open, brandNameByCode])
+
+    const handleBrandChange = (brandName) => {
+        const brand = brands?.find((b) => b.name === brandName)
+        const nextCategories = brand?.categories || []
+        setForm({
+            ...form,
+            brand: brandName,
+            categoryCode: nextCategories.includes(form.categoryCode)
+                ? form.categoryCode
+                : (nextCategories[0] || ''),
+        })
+    }
 
     const handleSubmit = () => {
         onSave(form)
@@ -180,10 +227,24 @@ function ModelDialog({ open, onClose, editData, onSave, loading, brands }) {
                     <Select
                         value={form.brand}
                         label="Brand"
-                        onChange={(e) => setForm({ ...form, brand: e.target.value })}
+                        onChange={(e) => handleBrandChange(e.target.value)}
                     >
                         {brands?.map((brand) => (
                             <MenuItem key={brand._id} value={brand.name}>{brand.name}</MenuItem>
+                        ))}
+                    </Select>
+                </FormControl>
+                <FormControl fullWidth sx={{ mb: 2 }} disabled={!form.brand || brandCategories.length === 0}>
+                    <InputLabel>Category</InputLabel>
+                    <Select
+                        value={form.categoryCode}
+                        label="Category"
+                        onChange={(e) => setForm({ ...form, categoryCode: e.target.value })}
+                    >
+                        {brandCategories.map((code) => (
+                            <MenuItem key={code} value={code}>
+                                {categoryLabelByCode[code] || code}
+                            </MenuItem>
                         ))}
                     </Select>
                 </FormControl>
@@ -201,7 +262,7 @@ function ModelDialog({ open, onClose, editData, onSave, loading, brands }) {
                 <Button
                     variant="contained"
                     onClick={handleSubmit}
-                    disabled={!form.name || !form.brand || loading}
+                    disabled={!form.name || !form.brand || !form.categoryCode || loading}
                 >
                     {loading ? <CircularProgress size={20} /> : editData ? 'Update' : 'Create'}
                 </Button>
@@ -304,6 +365,12 @@ export default function MasterData() {
     const [cityDialog, setCityDialog] = useState({ open: false, editData: null })
     const [deleteDialog, setDeleteDialog] = useState({ open: false, type: '', id: '', name: '' })
 
+    // Search state (preserved while navigating within each tab)
+    const [brandSearch, setBrandSearch] = useState('')
+    const [modelSearch, setModelSearch] = useState('')
+    const [modelCategoryFilter, setModelCategoryFilter] = useState('')
+    const [citySearch, setCitySearch] = useState('')
+
     // Data queries
     const { data: categories } = useQuery('categories', publicAPI.getCategories)
     const { data: brands } = useQuery('brands', () => publicAPI.getBrands(''))
@@ -314,6 +381,52 @@ export default function MasterData() {
     const brandList = brands?.data?.brands || []
     const modelList = models?.data?.models || []
     const cityList = cities?.data?.cities || []
+
+    const brandNameByCode = useMemo(() => {
+        const map = {}
+        brandList.forEach((b) => {
+            if (b.code) map[b.code] = b.name || ''
+        })
+        return map
+    }, [brandList])
+
+    const categoryLabelByCode = useMemo(() => {
+        const map = {}
+        categoryList.forEach((c) => {
+            if (c.code) map[c.code] = c.displayName || c.name || c.code
+        })
+        return map
+    }, [categoryList])
+
+    const filteredBrandList = useMemo(() => {
+        const q = brandSearch.trim().toLowerCase()
+        if (!q) return brandList
+        return brandList.filter((brand) => (brand.name || '').toLowerCase().includes(q))
+    }, [brandList, brandSearch])
+
+    const filteredModelList = useMemo(() => {
+        const q = modelSearch.trim().toLowerCase()
+        return modelList.filter((model) => {
+            if (modelCategoryFilter && model.categoryCode !== modelCategoryFilter) {
+                return false
+            }
+            if (!q) return true
+            const nameMatch = (model.name || '').toLowerCase().includes(q)
+            const brandCode = model.brandCode || model.brand || ''
+            const brandCodeMatch = brandCode.toLowerCase().includes(q)
+            const brandName = brandNameByCode[brandCode] || ''
+            const brandNameMatch = brandName.toLowerCase().includes(q)
+            const categoryLabel = categoryLabelByCode[model.categoryCode] || model.categoryCode || ''
+            const categoryMatch = categoryLabel.toLowerCase().includes(q)
+            return nameMatch || brandCodeMatch || brandNameMatch || categoryMatch
+        })
+    }, [modelList, modelSearch, modelCategoryFilter, brandNameByCode, categoryLabelByCode])
+
+    const filteredCityList = useMemo(() => {
+        const q = citySearch.trim().toLowerCase()
+        if (!q) return cityList
+        return cityList.filter((city) => (city.name || '').toLowerCase().includes(q))
+    }, [cityList, citySearch])
 
     // ---- Category Mutations ----
     const createCategoryMutation = useMutation(
@@ -586,14 +699,38 @@ export default function MasterData() {
                 {/* ========== BRANDS TAB ========== */}
                 <TabPanel value={tab} index={1}>
                     <Box sx={{ p: 2 }}>
-                        <Button
-                            variant="contained"
-                            startIcon={<Add />}
-                            sx={{ mb: 2 }}
-                            onClick={() => setBrandDialog({ open: true, editData: null })}
+                        <Box
+                            sx={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                mb: 2,
+                                gap: 2,
+                                flexWrap: 'wrap',
+                            }}
                         >
-                            Add Brand
-                        </Button>
+                            <TextField
+                                size="small"
+                                placeholder="Search brands..."
+                                value={brandSearch}
+                                onChange={(e) => setBrandSearch(e.target.value)}
+                                sx={{ flex: 1, maxWidth: 360, minWidth: 200 }}
+                                InputProps={{
+                                    startAdornment: (
+                                        <InputAdornment position="start">
+                                            <Search fontSize="small" color="action" />
+                                        </InputAdornment>
+                                    ),
+                                }}
+                            />
+                            <Button
+                                variant="contained"
+                                startIcon={<Add />}
+                                onClick={() => setBrandDialog({ open: true, editData: null })}
+                            >
+                                Add Brand
+                            </Button>
+                        </Box>
                         <TableContainer>
                             <Table>
                                 <TableHead>
@@ -605,7 +742,7 @@ export default function MasterData() {
                                     </TableRow>
                                 </TableHead>
                                 <TableBody>
-                                    {brandList.map((brand) => (
+                                    {filteredBrandList.map((brand) => (
                                         <TableRow key={brand._id} hover>
                                             <TableCell fontWeight={600}>{brand.name}</TableCell>
                                             <TableCell>
@@ -646,10 +783,14 @@ export default function MasterData() {
                                             </TableCell>
                                         </TableRow>
                                     ))}
-                                    {brandList.length === 0 && (
+                                    {filteredBrandList.length === 0 && (
                                         <TableRow>
                                             <TableCell colSpan={4} align="center" sx={{ py: 4 }}>
-                                                <Typography color="textSecondary">No brands found. Add your first brand.</Typography>
+                                                <Typography color="textSecondary">
+                                                    {brandSearch.trim()
+                                                        ? 'No brands found'
+                                                        : 'No brands found. Add your first brand.'}
+                                                </Typography>
                                             </TableCell>
                                         </TableRow>
                                     )}
@@ -662,30 +803,82 @@ export default function MasterData() {
                 {/* ========== MODELS TAB ========== */}
                 <TabPanel value={tab} index={2}>
                     <Box sx={{ p: 2 }}>
-                        <Button
-                            variant="contained"
-                            startIcon={<Add />}
-                            sx={{ mb: 2 }}
-                            onClick={() => setModelDialog({ open: true, editData: null })}
+                        <Box
+                            sx={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                mb: 2,
+                                gap: 2,
+                                flexWrap: 'wrap',
+                            }}
                         >
-                            Add Model
-                        </Button>
+                            <TextField
+                                size="small"
+                                placeholder="Search models..."
+                                value={modelSearch}
+                                onChange={(e) => setModelSearch(e.target.value)}
+                                sx={{ flex: 1, maxWidth: 360, minWidth: 200 }}
+                                InputProps={{
+                                    startAdornment: (
+                                        <InputAdornment position="start">
+                                            <Search fontSize="small" color="action" />
+                                        </InputAdornment>
+                                    ),
+                                }}
+                            />
+                            <Button
+                                variant="contained"
+                                startIcon={<Add />}
+                                onClick={() => setModelDialog({ open: true, editData: null })}
+                            >
+                                Add Model
+                            </Button>
+                        </Box>
+                        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mb: 2 }}>
+                            <Chip
+                                label="All"
+                                size="small"
+                                color={!modelCategoryFilter ? 'primary' : 'default'}
+                                variant={!modelCategoryFilter ? 'filled' : 'outlined'}
+                                onClick={() => setModelCategoryFilter('')}
+                            />
+                            {categoryList.map((cat) => (
+                                <Chip
+                                    key={cat.code}
+                                    label={cat.displayName || cat.name}
+                                    size="small"
+                                    color={modelCategoryFilter === cat.code ? 'primary' : 'default'}
+                                    variant={modelCategoryFilter === cat.code ? 'filled' : 'outlined'}
+                                    onClick={() => setModelCategoryFilter(cat.code)}
+                                />
+                            ))}
+                        </Box>
                         <TableContainer>
                             <Table>
                                 <TableHead>
                                     <TableRow>
                                         <TableCell>Name</TableCell>
                                         <TableCell>Brand</TableCell>
+                                        <TableCell>Category</TableCell>
                                         <TableCell>Active</TableCell>
                                         <TableCell align="right">Actions</TableCell>
                                     </TableRow>
                                 </TableHead>
                                 <TableBody>
-                                    {modelList.map((model) => (
+                                    {filteredModelList.map((model) => {
+                                        const brandCode = model.brandCode || model.brand || ''
+                                        const brandLabel = brandNameByCode[brandCode] || brandCode
+                                        const categoryLabel =
+                                            categoryLabelByCode[model.categoryCode] || model.categoryCode || '—'
+                                        return (
                                         <TableRow key={model._id} hover>
                                             <TableCell>{model.name}</TableCell>
                                             <TableCell>
-                                                <Chip label={model.brand} size="small" variant="outlined" />
+                                                <Chip label={brandLabel} size="small" variant="outlined" />
+                                            </TableCell>
+                                            <TableCell>
+                                                <Chip label={categoryLabel} size="small" variant="outlined" />
                                             </TableCell>
                                             <TableCell>
                                                 <Chip
@@ -721,11 +914,16 @@ export default function MasterData() {
                                                 )}
                                             </TableCell>
                                         </TableRow>
-                                    ))}
-                                    {modelList.length === 0 && (
+                                        )
+                                    })}
+                                    {filteredModelList.length === 0 && (
                                         <TableRow>
-                                            <TableCell colSpan={4} align="center" sx={{ py: 4 }}>
-                                                <Typography color="textSecondary">No models found. Add your first model.</Typography>
+                                            <TableCell colSpan={5} align="center" sx={{ py: 4 }}>
+                                                <Typography color="textSecondary">
+                                                    {modelSearch.trim() || modelCategoryFilter
+                                                        ? 'No models found'
+                                                        : 'No models found. Add your first model.'}
+                                                </Typography>
                                             </TableCell>
                                         </TableRow>
                                     )}
@@ -738,14 +936,38 @@ export default function MasterData() {
                 {/* ========== CITIES TAB ========== */}
                 <TabPanel value={tab} index={3}>
                     <Box sx={{ p: 2 }}>
-                        <Button
-                            variant="contained"
-                            startIcon={<Add />}
-                            sx={{ mb: 2 }}
-                            onClick={() => setCityDialog({ open: true, editData: null })}
+                        <Box
+                            sx={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                mb: 2,
+                                gap: 2,
+                                flexWrap: 'wrap',
+                            }}
                         >
-                            Add City
-                        </Button>
+                            <TextField
+                                size="small"
+                                placeholder="Search cities..."
+                                value={citySearch}
+                                onChange={(e) => setCitySearch(e.target.value)}
+                                sx={{ flex: 1, maxWidth: 360, minWidth: 200 }}
+                                InputProps={{
+                                    startAdornment: (
+                                        <InputAdornment position="start">
+                                            <Search fontSize="small" color="action" />
+                                        </InputAdornment>
+                                    ),
+                                }}
+                            />
+                            <Button
+                                variant="contained"
+                                startIcon={<Add />}
+                                onClick={() => setCityDialog({ open: true, editData: null })}
+                            >
+                                Add City
+                            </Button>
+                        </Box>
                         <TableContainer>
                             <Table>
                                 <TableHead>
@@ -757,7 +979,7 @@ export default function MasterData() {
                                     </TableRow>
                                 </TableHead>
                                 <TableBody>
-                                    {cityList.map((city) => (
+                                    {filteredCityList.map((city) => (
                                         <TableRow key={city._id} hover>
                                             <TableCell>{city.name}</TableCell>
                                             <TableCell>{city.state}</TableCell>
@@ -780,10 +1002,14 @@ export default function MasterData() {
                                             </TableCell>
                                         </TableRow>
                                     ))}
-                                    {cityList.length === 0 && (
+                                    {filteredCityList.length === 0 && (
                                         <TableRow>
                                             <TableCell colSpan={4} align="center" sx={{ py: 4 }}>
-                                                <Typography color="textSecondary">No cities found. Add your first city.</Typography>
+                                                <Typography color="textSecondary">
+                                                    {citySearch.trim()
+                                                        ? 'No cities found'
+                                                        : 'No cities found. Add your first city.'}
+                                                </Typography>
                                             </TableCell>
                                         </TableRow>
                                     )}
@@ -817,6 +1043,7 @@ export default function MasterData() {
                 onSave={handleSaveModel}
                 loading={createModelMutation.isLoading || updateModelMutation.isLoading}
                 brands={brandList}
+                categories={categoryList}
             />
             <CityDialog
                 open={cityDialog.open}
