@@ -2,13 +2,14 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from 'react-query'
 import {
     Box, Typography, Paper, Grid, TextField, MenuItem, Button, Checkbox, FormControlLabel,
-    Dialog, DialogTitle, DialogContent, DialogActions, CircularProgress, Alert, Chip, Stack, Divider,
+    Dialog, DialogTitle, DialogContent, DialogActions, CircularProgress, Alert, Chip, Stack, Divider, Tabs, Tab,
 } from '@mui/material'
 import { DataGrid } from '@mui/x-data-grid'
 import { CreditScore, PictureAsPdf, ContentCopy, Download } from '@mui/icons-material'
 import { cibilAPI } from '../api/endpoints'
 import { useUIStore } from '../store'
 import { formatDateTime } from '../utils/helpers'
+import ReportView from './ReportView'
 
 const EMPTY = { name: '', mobile: '', pan: '', gender: 'male', consent: false }
 const PAN_RE = /^[A-Z]{5}[0-9]{4}[A-Z]$/
@@ -54,6 +55,7 @@ export default function Cibil() {
     const [touched, setTouched] = useState(false)
     const [result, setResult] = useState(null) // { id, score, fetchedAt, response, pdfUrl, subject }
     const [confirm, setConfirm] = useState(null) // 'run' | 'pdf'
+    const [view, setView] = useState('readable') // 'readable' | 'json'
     const [page, setPage] = useState(0)
     const [pageSize, setPageSize] = useState(10)
 
@@ -206,14 +208,23 @@ export default function Cibil() {
                         </Button>
                     </Box>
                     <Divider sx={{ my: 2 }} />
-                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
-                        <Typography variant="subtitle2" color="textSecondary">Full response</Typography>
+                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', mb: 1 }}>
+                        <Tabs value={view} onChange={(_, v) => setView(v)}>
+                            <Tab value="readable" label="Report" />
+                            <Tab value="json" label="Raw JSON" />
+                        </Tabs>
                         <Stack direction="row" spacing={1}>
                             <Button size="small" startIcon={<ContentCopy />} onClick={() => navigator.clipboard.writeText(json).then(() => showSnackbar('Copied', 'success'))}>Copy JSON</Button>
                             <Button size="small" startIcon={<Download />} onClick={() => download(`cibil-${result.id}.json`, json)}>Download JSON</Button>
                         </Stack>
                     </Box>
-                    <Box component="pre" sx={{ m: 0, p: 2, bgcolor: '#0f172a', color: '#e2e8f0', borderRadius: 1, maxHeight: 420, overflow: 'auto', fontSize: 13 }}>{json}</Box>
+                    {view === 'readable' ? (
+                        <Box sx={{ mt: 2 }}>
+                            <ReportView data={result.response} skip={['credit_score', 'client_id']} />
+                        </Box>
+                    ) : (
+                        <Box component="pre" sx={{ m: 0, mt: 2, p: 2, bgcolor: '#0f172a', color: '#e2e8f0', borderRadius: 1, maxHeight: 420, overflow: 'auto', fontSize: 13 }}>{json}</Box>
+                    )}
                 </Paper>
             )}
 
