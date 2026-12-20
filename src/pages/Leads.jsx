@@ -41,10 +41,12 @@ import {
     AssignmentInd,
     PictureAsPdf,
     Search,
+    EditNote,
 } from '@mui/icons-material'
 import { leadsAPI, usersAPI } from '../api/endpoints'
 import { formatDate, formatCurrency, capitalize, getLeadPartyName, getLeadPartyPhone, formatPhone } from '../utils/helpers'
 import { useUIStore } from '../store'
+import LeadRemarkDialog from './leads/LeadRemarkDialog'
 
 const LEAD_STATUS = {
     NEW: 'new',
@@ -95,6 +97,7 @@ export default function Leads() {
     const [manualPan, setManualPan] = useState('')
     const [newStatus, setNewStatus] = useState('')
     const [statusNotes, setStatusNotes] = useState('')
+    const [remarkLead, setRemarkLead] = useState(null)
 
     const { data, isLoading } = useQuery(
         ['leads', page + 1, pageSize, statusFilter, search],
@@ -321,6 +324,23 @@ export default function Leads() {
             ),
         },
         {
+            field: 'remark',
+            headerName: 'Remark',
+            width: 170,
+            sortable: false,
+            renderCell: (params) => {
+                const text = params.row.remark?.text
+                if (!text) {
+                    return <Typography variant="body2" color="textSecondary">—</Typography>
+                }
+                return (
+                    <Tooltip title={<span style={{ whiteSpace: 'pre-wrap' }}>{text}</span>}>
+                        <Typography variant="body2" noWrap sx={{ width: '100%' }}>{text}</Typography>
+                    </Tooltip>
+                )
+            },
+        },
+        {
             field: 'createdAt',
             headerName: 'Created',
             width: 130,
@@ -359,6 +379,15 @@ export default function Leads() {
                             onClick={() => handleViewDetail(params.row)}
                         >
                             <Visibility fontSize="small" />
+                        </IconButton>
+                    </Tooltip>
+                    <Tooltip title={params.row.remark?.text ? 'Update remark' : 'Add remark'}>
+                        <IconButton
+                            size="small"
+                            color={params.row.remark?.text ? 'secondary' : 'default'}
+                            onClick={() => setRemarkLead(params.row)}
+                        >
+                            <EditNote fontSize="small" />
                         </IconButton>
                     </Tooltip>
                     <Tooltip title="Update Status">
@@ -703,6 +732,19 @@ export default function Leads() {
                                 </>
                             )}
 
+                            <Divider sx={{ my: 2 }} />
+                            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                <Typography variant="caption" color="textSecondary" fontWeight={600}>
+                                    Remark
+                                </Typography>
+                                <Button size="small" startIcon={<EditNote />} onClick={() => setRemarkLead(selectedLead)}>
+                                    {selectedLead.remark?.text ? 'Update' : 'Add'}
+                                </Button>
+                            </Box>
+                            <Typography sx={{ mt: 0.5, p: 1.5, bgcolor: 'grey.50', borderRadius: 1, whiteSpace: 'pre-wrap' }} color={selectedLead.remark?.text ? 'textPrimary' : 'textSecondary'}>
+                                {selectedLead.remark?.text || 'No remark yet'}
+                            </Typography>
+
                             {selectedLead.message && (
                                 <>
                                     <Divider sx={{ my: 2 }} />
@@ -919,10 +961,10 @@ export default function Leads() {
                         fullWidth
                         multiline
                         rows={3}
-                        label="Notes (optional)"
+                        label="Remark (optional)"
                         value={statusNotes}
                         onChange={(e) => setStatusNotes(e.target.value)}
-                        placeholder="Add any notes about this lead..."
+                        placeholder="Saved as this lead's remark (the previous remark stays in history)"
                     />
                 </DialogContent>
                 <DialogActions>
@@ -974,6 +1016,12 @@ export default function Leads() {
                     </Button>
                 </DialogActions>
             </Dialog>
+            <LeadRemarkDialog
+                open={!!remarkLead}
+                lead={remarkLead}
+                onClose={() => setRemarkLead(null)}
+                onSaved={({ remark }) => setSelectedLead((prev) => (prev && prev._id === remarkLead?._id ? { ...prev, remark } : prev))}
+            />
         </Box>
     )
 }
