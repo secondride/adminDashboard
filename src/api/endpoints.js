@@ -13,6 +13,11 @@ export const listingsAPI = {
     approve: (id, data) => apiClient.put(`/admin/listings/${id}/approve`, data),
     reject: (id, data) => apiClient.put(`/admin/listings/${id}/reject`, data),
     delete: (id) => apiClient.delete(`/admin/listings/${id}`),
+    getHistory: (id, params) => apiClient.get(`/admin/listings/${id}/history`, { params }),
+    presignImage: (id, data) => apiClient.post(`/admin/listings/${id}/images/presign`, data),
+    addImages: (id, urls) => apiClient.post(`/admin/listings/${id}/images`, { urls }),
+    removeImage: (id, url) => apiClient.delete(`/admin/listings/${id}/images`, { data: { url } }),
+    setPrimaryImage: (id, url) => apiClient.put(`/admin/listings/${id}/images/primary`, { url }),
 }
 
 // Users

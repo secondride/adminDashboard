@@ -23,12 +23,17 @@ import {
     Stack,
     Alert,
     InputAdornment,
+    Tabs,
+    Tab,
 } from '@mui/material'
 import { DataGrid } from '@mui/x-data-grid'
 import { CheckCircle, Cancel, Visibility, Close, VerifiedUser, Warning, Edit, Delete, Search } from '@mui/icons-material'
 import { listingsAPI } from '../api/endpoints'
 import { formatDate, formatCurrency, getStatusColor, capitalize, getUserDisplayName, getUserPhone, formatPhone } from '../utils/helpers'
 import { useUIStore } from '../store'
+import ListingEditForm from './listings/ListingEditForm'
+import ListingPhotoManager from './listings/ListingPhotoManager'
+import ListingHistoryTab from './listings/ListingHistoryTab'
 import { LISTING_STATUS } from '../constants'
 
 export default function Listings() {
@@ -45,6 +50,8 @@ export default function Listings() {
     const [rejectionReason, setRejectionReason] = useState('')
     const [editedPrice, setEditedPrice] = useState('')
     const [isEditingPrice, setIsEditingPrice] = useState(false)
+    const [isEditing, setIsEditing] = useState(false)
+    const [detailTab, setDetailTab] = useState('details')
 
     const { data, isLoading } = useQuery(
         ['listings', page + 1, pageSize, statusFilter, search],
@@ -74,6 +81,8 @@ export default function Listings() {
             queryClient.invalidateQueries('listings')
             setDetailDialog(prev => ({ ...prev, listing: response.data.listing }))
             setIsEditingPrice(false)
+            setIsEditing(false)
+            queryClient.invalidateQueries('listing-history')
         },
         onError: (error) => {
             showSnackbar(error.message || 'Failed to update listing', 'error')
@@ -236,7 +245,7 @@ export default function Listings() {
                         <IconButton
                             size="small"
                             color="primary"
-                            onClick={() => setDetailDialog({ open: true, listing: params.row })}
+                            onClick={() => { setDetailTab('details'); setIsEditing(false); setDetailDialog({ open: true, listing: params.row }) }}
                         >
                             <Visibility fontSize="small" />
                         </IconButton>
@@ -384,7 +393,28 @@ export default function Listings() {
                             </IconButton>
                         </DialogTitle>
                         <DialogContent dividers>
+                            <Tabs value={detailTab} onChange={(_, v) => setDetailTab(v)} sx={{ mb: 2 }}>
+                                <Tab value="details" label="Details" />
+                                <Tab value="history" label="History" />
+                            </Tabs>
+                            {detailTab === 'history' && <ListingHistoryTab listingId={detailDialog.listing._id} />}
+                            {detailTab === 'details' && isEditing && (
+                                <ListingEditForm
+                                    listing={detailDialog.listing}
+                                    saving={updateMutation.isLoading}
+                                    onCancel={() => setIsEditing(false)}
+                                    onSave={(updateData) =>
+                                        Object.keys(updateData).length === 0
+                                            ? setIsEditing(false)
+                                            : updateMutation.mutate({ id: detailDialog.listing._id, updateData })
+                                    }
+                                />
+                            )}
+                            {detailTab === 'details' && !isEditing && (
                             <Grid container spacing={3}>
+                                <Grid item xs={12}>
+                                    <Button size="small" startIcon={<Edit />} onClick={() => setIsEditing(true)}>Edit details</Button>
+                                </Grid>
                                 <Grid item xs={12} sm={6}>
                                     <Typography variant="subtitle2" color="textSecondary">Vehicle Details</Typography>
                                     <Divider sx={{ my: 1 }} />
@@ -466,32 +496,17 @@ export default function Listings() {
                                         </Alert>
                                     </Grid>
                                 )}
-                                {/* Images */}
-                                {detailDialog.listing.media?.images?.length > 0 && (
-                                    <Grid item xs={12}>
-                                        <Typography variant="subtitle2" color="textSecondary" gutterBottom>
-                                            Images ({detailDialog.listing.media.images.length})
-                                        </Typography>
-                                        <Divider sx={{ my: 1 }} />
-                                        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-                                            {detailDialog.listing.media.images.map((img, idx) => (
-                                                <Box
-                                                    key={idx}
-                                                    component="img"
-                                                    src={img.url || img}
-                                                    alt={`Vehicle ${idx + 1}`}
-                                                    sx={{
-                                                        width: 120,
-                                                        height: 90,
-                                                        objectFit: 'cover',
-                                                        borderRadius: 1,
-                                                        border: '1px solid #e0e0e0',
-                                                    }}
-                                                />
-                                            ))}
-                                        </Box>
-                                    </Grid>
-                                )}
+                                {/* Photos */}
+                                <Grid item xs={12}>
+                                    <ListingPhotoManager
+                                        listing={detailDialog.listing}
+                                        onChanged={(listing) => {
+                                            setDetailDialog((prev) => ({ ...prev, listing }))
+                                            queryClient.invalidateQueries('listings')
+                                            queryClient.invalidateQueries('listing-history')
+                                        }}
+                                    />
+                                </Grid>
                                 {/* Verified RTO (Vahan) Records */}
                                 {detailDialog.listing.verification?.vahanVerified && detailDialog.listing.verification?.vahanData && (
                                     <Grid item xs={12}>
@@ -591,6 +606,7 @@ export default function Listings() {
                                     </Stack>
                                 </Grid>
                             </Grid>
+                            )}
                         </DialogContent>
                         {detailDialog.listing.status === LISTING_STATUS.PENDING_APPROVAL && (
                             <DialogActions sx={{ p: 2, gap: 1 }}>
