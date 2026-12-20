@@ -97,3 +97,11 @@ export const publicAPI = {
     getCities: () => apiClient.get('/app/cities'),
     getAppConfig: () => apiClient.get('/app/config'),
 }
+
+// Manual CIBIL checks
+export const cibilAPI = {
+    run: (data) => apiClient.post('/admin/cibil/check', data),
+    getPdf: (id, data) => apiClient.post(`/admin/cibil/checks/${id}/pdf`, data),
+    list: (params) => apiClient.get('/admin/cibil/checks', { params }),
+    get: (id) => apiClient.get(`/admin/cibil/checks/${id}`),
+}

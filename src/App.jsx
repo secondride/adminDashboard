@@ -17,6 +17,7 @@ import KYC from './pages/KYC'
 import MasterData from './pages/MasterData'
 import Reports from './pages/Reports'
 import Leads from './pages/Leads'
+import Cibil from './pages/Cibil'
 
 function ProtectedRoute({ children }) {
     const { isAuthenticated } = useAuthStore()
@@ -54,6 +55,7 @@ function App() {
                     <Route index element={<Dashboard />} />
                     <Route path="listings" element={<Listings />} />
                     <Route path="leads" element={<Leads />} />
+                    <Route path="cibil" element={<Cibil />} />
                     <Route path="users" element={<Users />} />
                     <Route path="kyc" element={<KYC />} />
                     <Route path="master-data" element={<MasterData />} />
