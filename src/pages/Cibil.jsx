@@ -27,12 +27,14 @@ const validate = (f) => ({
     pan: !PAN_RE.test(f.pan.trim().toUpperCase()) ? 'PAN format: ABCDE1234F' : '',
 })
 
-const scoreColor = (s) => {
+// Standard CIBIL bands: 750+ excellent, 700-749 good, 650-699 fair, below 650 poor
+const scoreBand = (s) => {
     const n = Number(s)
-    if (!n) return 'default'
-    if (n >= 750) return 'success'
-    if (n >= 650) return 'warning'
-    return 'error'
+    if (!n) return { label: 'No score', color: 'default' }
+    if (n >= 750) return { label: 'Excellent', color: 'success' }
+    if (n >= 700) return { label: 'Good', color: 'success' }
+    if (n >= 650) return { label: 'Fair', color: 'warning' }
+    return { label: 'Poor', color: 'error' }
 }
 
 const download = (filename, text) => {
@@ -125,13 +127,13 @@ export default function Cibil() {
     const show = (k) => (touched && errors[k]) || ''
 
     const columns = [
-        { field: 'fetchedAt', headerName: 'Date', width: 170, valueFormatter: ({ value }) => formatDateTime(value) },
-        { field: 'name', headerName: 'Name', flex: 1, minWidth: 150, valueGetter: ({ row }) => row.subject?.name },
-        { field: 'pan', headerName: 'PAN', width: 120, valueGetter: ({ row }) => row.subject?.panMasked },
-        { field: 'mobile', headerName: 'Mobile', width: 130, valueGetter: ({ row }) => row.subject?.mobileMasked },
+        { field: 'fetchedAt', headerName: 'Date', width: 170, valueFormatter: (value) => formatDateTime(value) },
+        { field: 'name', headerName: 'Name', flex: 1, minWidth: 150, valueGetter: (value, row) => row.subject?.name },
+        { field: 'pan', headerName: 'PAN', width: 120, valueGetter: (value, row) => row.subject?.panMasked },
+        { field: 'mobile', headerName: 'Mobile', width: 130, valueGetter: (value, row) => row.subject?.mobileMasked },
         { field: 'creditScore', headerName: 'Score', width: 90 },
-        { field: 'by', headerName: 'Run by', flex: 1, minWidth: 160, valueGetter: ({ row }) => row.fetchedBy?.email },
-        { field: 'pdf', headerName: 'PDF', width: 80, valueGetter: ({ row }) => (row.pdfUrl ? 'Yes' : '—') },
+        { field: 'by', headerName: 'Run by', flex: 1, minWidth: 160, valueGetter: (value, row) => row.fetchedBy?.email },
+        { field: 'pdf', headerName: 'PDF', width: 80, valueGetter: (value, row) => (row.pdfUrl ? 'Yes' : '—') },
     ]
 
     return (
@@ -186,7 +188,7 @@ export default function Cibil() {
                             <Typography variant="subtitle2" color="textSecondary">CIBIL score</Typography>
                             <Stack direction="row" spacing={1.5} alignItems="center">
                                 <Typography variant="h3" fontWeight={800}>{result.score}</Typography>
-                                <Chip size="small" color={scoreColor(result.score)} label={Number(result.score) >= 750 ? 'Good' : Number(result.score) >= 650 ? 'Fair' : Number(result.score) ? 'Poor' : 'No score'} />
+                                <Chip size="small" color={scoreBand(result.score).color} label={scoreBand(result.score).label} />
                             </Stack>
                             <Typography variant="body2" color="textSecondary">
                                 {result.subject?.name ? `${result.subject.name} · ` : ''}
