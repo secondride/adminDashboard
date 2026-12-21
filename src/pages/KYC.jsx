@@ -35,7 +35,8 @@ export default function KYC() {
 
     const { data, isLoading } = useQuery(
         ['pendingKYC', page + 1, pageSize],
-        () => kycAPI.getPending({ page: page + 1, limit: pageSize })
+        () => kycAPI.getPending({ page: page + 1, limit: pageSize }),
+        { keepPreviousData: true }
     )
 
     const approveMutation = useMutation(
@@ -170,13 +171,14 @@ export default function KYC() {
                     getRowId={(row) => row._id}
                     paginationModel={{ page, pageSize }}
                     onPaginationModelChange={(model) => {
-                        setPage(model.page)
+                        // changing the page size starts again from the first page
+                        setPage(model.pageSize !== pageSize ? 0 : model.page)
                         setPageSize(model.pageSize)
                     }}
                     rowCount={data?.data?.pagination?.total || 0}
                     paginationMode="server"
                     loading={isLoading}
-                    pageSizeOptions={[10, 25, 50]}
+                    pageSizeOptions={[10, 25, 50, 100]}
                     autoHeight
                     disableRowSelectionOnClick
                 />

@@ -60,7 +60,8 @@ export default function Listings() {
             search: search.trim() || undefined,
             page: page + 1,
             limit: pageSize,
-        })
+        }),
+        { keepPreviousData: true }
     )
 
     const approveMutation = useMutation((data) => listingsAPI.approve(data.id, { updatedPrice: data.price }), {
@@ -347,13 +348,14 @@ export default function Listings() {
                     getRowId={(row) => row._id}
                     paginationModel={{ page, pageSize }}
                     onPaginationModelChange={(model) => {
-                        setPage(model.page)
+                        // changing the page size starts again from the first page
+                        setPage(model.pageSize !== pageSize ? 0 : model.page)
                         setPageSize(model.pageSize)
                     }}
                     rowCount={totalCount}
                     paginationMode="server"
                     loading={isLoading}
-                    pageSizeOptions={[10, 25, 50]}
+                    pageSizeOptions={[10, 25, 50, 100]}
                     autoHeight
                     rowHeight={72}
                     disableRowSelectionOnClick

@@ -239,8 +239,8 @@ export default function Cibil() {
                     paginationMode="server"
                     rowCount={list?.data?.pagination?.total || 0}
                     paginationModel={{ page, pageSize }}
-                    onPaginationModelChange={(m) => { setPage(m.page); setPageSize(m.pageSize) }}
-                    pageSizeOptions={[10, 25, 50]}
+                    onPaginationModelChange={(m) => { setPage(m.pageSize !== pageSize ? 0 : m.page); setPageSize(m.pageSize) }}
+                    pageSizeOptions={[10, 25, 50, 100]}
                     onRowClick={(p) => openSaved(p.row._id)}
                     disableRowSelectionOnClick
                     sx={{ border: 'none', '& .MuiDataGrid-row': { cursor: 'pointer' } }}
