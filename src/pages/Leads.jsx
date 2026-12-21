@@ -47,6 +47,9 @@ import { leadsAPI, usersAPI } from '../api/endpoints'
 import { formatDate, formatCurrency, capitalize, getLeadPartyName, getLeadPartyPhone, formatPhone } from '../utils/helpers'
 import { useUIStore } from '../store'
 import LeadRemarkDialog from './leads/LeadRemarkDialog'
+import LeadResponseChip from './leads/LeadResponseChip'
+import LeadResponseHistory from './leads/LeadResponseHistory'
+import { RESPONSE_STATUSES } from './leads/responseStatus'
 
 const LEAD_STATUS = {
     NEW: 'new',
@@ -89,6 +92,7 @@ export default function Leads() {
     const [page, setPage] = useState(0)
     const [pageSize, setPageSize] = useState(10)
     const [statusFilter, setStatusFilter] = useState('')
+    const [responseFilter, setResponseFilter] = useState('')
     const [search, setSearch] = useState('')
     const [selectedLead, setSelectedLead] = useState(null)
     const [detailDialogOpen, setDetailDialogOpen] = useState(false)
@@ -100,9 +104,10 @@ export default function Leads() {
     const [remarkLead, setRemarkLead] = useState(null)
 
     const { data, isLoading } = useQuery(
-        ['leads', page + 1, pageSize, statusFilter, search],
+        ['leads', page + 1, pageSize, statusFilter, responseFilter, search],
         () => leadsAPI.getAll({
             status: statusFilter || undefined,
+            responseStatus: responseFilter || undefined,
             search: search.trim() || undefined,
             page: page + 1,
             limit: pageSize,
@@ -324,6 +329,13 @@ export default function Leads() {
             ),
         },
         {
+            field: 'responseStatus',
+            headerName: 'Response',
+            width: 200,
+            sortable: false,
+            renderCell: (params) => <LeadResponseChip lead={params.row} />,
+        },
+        {
             field: 'remark',
             headerName: 'Remark',
             width: 170,
@@ -476,6 +488,18 @@ export default function Leads() {
                             <MenuItem value={LEAD_STATUS.NEW}>New</MenuItem>
                             <MenuItem value={LEAD_STATUS.CONTACTED}>Contacted</MenuItem>
                             <MenuItem value={LEAD_STATUS.CLOSED}>Closed</MenuItem>
+                        </Select>
+                    </FormControl>
+                    <FormControl size="small" sx={{ minWidth: 200 }}>
+                        <InputLabel>Response Filter</InputLabel>
+                        <Select
+                            value={responseFilter}
+                            label="Response Filter"
+                            onChange={(e) => { setResponseFilter(e.target.value); setPage(0); }}
+                        >
+                            <MenuItem value="">All</MenuItem>
+                            {RESPONSE_STATUSES.map((r) => <MenuItem key={r.value} value={r.value}>{r.label}</MenuItem>)}
+                            <MenuItem value="none">Not marked</MenuItem>
                         </Select>
                     </FormControl>
                 </Box>
@@ -731,6 +755,16 @@ export default function Leads() {
                                     </Grid>
                                 </>
                             )}
+
+                            <Divider sx={{ my: 2 }} />
+                            <Typography variant="caption" color="textSecondary" fontWeight={600} display="block" sx={{ mb: 0.5 }}>
+                                Response status
+                            </Typography>
+                            <LeadResponseChip
+                                lead={selectedLead}
+                                onChanged={(responseStatus) => setSelectedLead((prev) => (prev ? { ...prev, responseStatus } : prev))}
+                            />
+                            <LeadResponseHistory leadId={selectedLead._id} />
 
                             <Divider sx={{ my: 2 }} />
                             <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
