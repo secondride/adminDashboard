@@ -17,6 +17,7 @@ import {
     TableRow,
     TableCell,
     TableContainer,
+    TablePagination,
     Chip,
     TextField,
     FormControl,
@@ -273,6 +274,12 @@ function StatCard({ title, value, icon, color }) {
 export default function Reports() {
     const { showSnackbar } = useUIStore()
     const [tab, setTab] = useState(0)
+    const [page, setPage] = useState(0)
+    const [rowsPerPage, setRowsPerPage] = useState(25)
+    const handleFilterChange = (next) => {
+        setExportFilter(next)
+        setPage(0)
+    }
     const now = new Date()
     const defaultMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
     const defaultDate = toLocalKey(now).ymd
@@ -377,6 +384,30 @@ export default function Reports() {
         return true
     }
 
+    // Table pagination (shared across tabs; reset when tab or period changes)
+    // Clamp so the page never points past the end (e.g. if the data shrinks)
+    const safePage = (count) => Math.min(page, Math.max(0, Math.ceil(count / rowsPerPage) - 1))
+    const paginate = (rows) => {
+        const p = safePage(rows.length)
+        return rows.slice(p * rowsPerPage, p * rowsPerPage + rowsPerPage)
+    }
+    const renderPagination = (count) => (
+        <TablePagination
+            component="div"
+            count={count}
+            page={safePage(count)}
+            onPageChange={(e, newPage) => setPage(newPage)}
+            rowsPerPage={rowsPerPage}
+            onRowsPerPageChange={(e) => {
+                setRowsPerPage(parseInt(e.target.value, 10))
+                setPage(0)
+            }}
+            rowsPerPageOptions={[25, 50, 100]}
+            showFirstButton
+            showLastButton
+        />
+    )
+
     // Export handlers
     const handleExportListings = () => {
         if (!requirePeriodSelection()) return
@@ -460,7 +491,7 @@ export default function Reports() {
                     </Typography>
                 </Box>
                 {tab === 0 && (
-                    <ExportPeriodControls filter={exportFilter} onChange={setExportFilter} years={availableYears} />
+                    <ExportPeriodControls filter={exportFilter} onChange={handleFilterChange} years={availableYears} />
                 )}
             </Box>
 
@@ -502,7 +533,7 @@ export default function Reports() {
 
             {/* Tabs */}
             <Paper sx={{ mb: 3 }}>
-                <Tabs value={tab} onChange={(e, v) => setTab(v)}>
+                <Tabs value={tab} onChange={(e, v) => { setTab(v); setPage(0) }}>
                     <Tab label="Overview" />
                     <Tab label="Listings" />
                     <Tab label="Users" />
@@ -567,7 +598,7 @@ export default function Reports() {
                             Listings Report ({listingsLoading ? 'loading…' : `${listings.length} of ${allListings.length}`})
                         </Typography>
                         <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ xs: 'stretch', md: 'center' }}>
-                            <ExportPeriodControls filter={exportFilter} onChange={setExportFilter} years={availableYears} />
+                            <ExportPeriodControls filter={exportFilter} onChange={handleFilterChange} years={availableYears} />
                             <Button
                                 variant="contained"
                                 startIcon={listingsLoading ? <CircularProgress size={16} color="inherit" /> : <Download />}
@@ -592,7 +623,7 @@ export default function Reports() {
                                 </TableRow>
                             </TableHead>
                             <TableBody>
-                                {listings.slice(0, 50).map((listing) => (
+                                {paginate(listings).map((listing) => (
                                     <TableRow key={listing._id} hover>
                                         <TableCell sx={{ fontFamily: 'monospace' }}>
                                             {listing._id?.slice(-8)}
@@ -612,11 +643,7 @@ export default function Reports() {
                             </TableBody>
                         </Table>
                     </TableContainer>
-                    {listings.length > 50 && (
-                        <Typography variant="caption" color="textSecondary" sx={{ mt: 2, display: 'block' }}>
-                            Showing 50 of {listings.length} listings. Export to see all.
-                        </Typography>
-                    )}
+                    {listings.length > 0 && renderPagination(listings.length)}
                 </Paper>
             </TabPanel>
 
@@ -628,7 +655,7 @@ export default function Reports() {
                             Users Report ({usersLoading ? 'loading…' : `${users.length} of ${allUsers.length}`})
                         </Typography>
                         <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ xs: 'stretch', md: 'center' }}>
-                            <ExportPeriodControls filter={exportFilter} onChange={setExportFilter} years={availableYears} />
+                            <ExportPeriodControls filter={exportFilter} onChange={handleFilterChange} years={availableYears} />
                             <Button
                                 variant="contained"
                                 startIcon={usersLoading ? <CircularProgress size={16} color="inherit" /> : <Download />}
@@ -651,7 +678,7 @@ export default function Reports() {
                                 </TableRow>
                             </TableHead>
                             <TableBody>
-                                {users.slice(0, 50).map((user) => (
+                                {paginate(users).map((user) => (
                                     <TableRow key={user._id} hover>
                                         <TableCell>{getUserDisplayName(user)}</TableCell>
                                         <TableCell>{user.email || '-'}</TableCell>
@@ -669,11 +696,7 @@ export default function Reports() {
                             </TableBody>
                         </Table>
                     </TableContainer>
-                    {users.length > 50 && (
-                        <Typography variant="caption" color="textSecondary" sx={{ mt: 2, display: 'block' }}>
-                            Showing 50 of {users.length} users. Export to see all.
-                        </Typography>
-                    )}
+                    {users.length > 0 && renderPagination(users.length)}
                 </Paper>
             </TabPanel>
 
@@ -685,7 +708,7 @@ export default function Reports() {
                             Leads Report ({leadsLoading ? 'loading…' : `${leads.length} of ${allLeads.length}`})
                         </Typography>
                         <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ xs: 'stretch', md: 'center' }}>
-                            <ExportPeriodControls filter={exportFilter} onChange={setExportFilter} years={availableYears} />
+                            <ExportPeriodControls filter={exportFilter} onChange={handleFilterChange} years={availableYears} />
                             <Button
                                 variant="contained"
                                 startIcon={leadsLoading ? <CircularProgress size={16} color="inherit" /> : <Download />}
@@ -709,7 +732,7 @@ export default function Reports() {
                                     </TableRow>
                                 </TableHead>
                                 <TableBody>
-                                    {leads.slice(0, 50).map((lead) => (
+                                    {paginate(leads).map((lead) => (
                                         <TableRow key={lead._id} hover>
                                             <TableCell sx={{ fontFamily: 'monospace' }}>
                                                 {lead._id?.slice(-8)}
@@ -747,11 +770,7 @@ export default function Reports() {
                             </Typography>
                         </Box>
                     )}
-                    {leads.length > 50 && (
-                        <Typography variant="caption" color="textSecondary" sx={{ mt: 2, display: 'block' }}>
-                            Showing 50 of {leads.length} leads. Export to see all.
-                        </Typography>
-                    )}
+                    {leads.length > 0 && renderPagination(leads.length)}
                 </Paper>
             </TabPanel>
 
@@ -763,7 +782,7 @@ export default function Reports() {
                             KYC Report ({kyc.length} pending)
                         </Typography>
                         <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ xs: 'stretch', md: 'center' }}>
-                        <ExportPeriodControls filter={exportFilter} onChange={setExportFilter} years={availableYears} />
+                        <ExportPeriodControls filter={exportFilter} onChange={handleFilterChange} years={availableYears} />
                         <Button
                             variant="contained"
                             startIcon={<Download />}
@@ -786,7 +805,7 @@ export default function Reports() {
                                     </TableRow>
                                 </TableHead>
                                 <TableBody>
-                                    {kyc.slice(0, 50).map((item, index) => (
+                                    {paginate(kyc).map((item, index) => (
                                         <TableRow key={item._id || index} hover>
                                             <TableCell>{item.profile?.name || item.name || '-'}</TableCell>
                                             <TableCell>{item.documentType || item.kycDocuments?.documentType || '-'}</TableCell>
@@ -808,6 +827,7 @@ export default function Reports() {
                             </Typography>
                         </Box>
                     )}
+                    {kyc.length > 0 && renderPagination(kyc.length)}
                 </Paper>
             </TabPanel>
         </Box>
