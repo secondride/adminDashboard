@@ -51,33 +51,64 @@ const getItemDate = (item, dateField = 'createdAt') => {
     return Number.isNaN(d.getTime()) ? null : d
 }
 
+const PAGE_SIZE = 500
+const MAX_PAGES = 200 // safety stop: 100k records
+
 /**
- * Filter rows by export period: all | specific month (YYYY-MM) | specific date (YYYY-MM-DD)
+ * Fetch every page of a paginated admin list endpoint so exports cover the whole dataset,
+ * not just the first page. Stops when a page comes back short or the reported total is reached.
  */
-const filterByExportPeriod = (items, { mode, month, date }, dateField = 'createdAt') => {
+const fetchAllPages = async (apiFn, key) => {
+    const all = []
+    for (let page = 1; page <= MAX_PAGES; page++) {
+        const res = await apiFn({ page, limit: PAGE_SIZE })
+        const payload = res?.data && !Array.isArray(res.data) ? res.data : res
+        const items = payload?.[key] || []
+        all.push(...items)
+        const total = payload?.pagination?.total ?? payload?.total
+        if (items.length < PAGE_SIZE || (typeof total === 'number' && all.length >= total)) break
+    }
+    return { [key]: all }
+}
+
+const toLocalKey = (d) => {
+    const y = d.getFullYear()
+    const m = String(d.getMonth() + 1).padStart(2, '0')
+    const day = String(d.getDate()).padStart(2, '0')
+    return { y: String(y), ym: `${y}-${m}`, ymd: `${y}-${m}-${day}` }
+}
+
+/**
+ * Filter rows by export period:
+ * all | year (YYYY) | month (YYYY-MM) | date (YYYY-MM-DD) | range (from..to, inclusive, YYYY-MM-DD)
+ */
+const filterByExportPeriod = (items, { mode, year, month, date, from, to }, dateField = 'createdAt') => {
     if (!Array.isArray(items) || items.length === 0) return []
     if (mode === 'all') return items
 
     return items.filter((item) => {
         const d = getItemDate(item, dateField)
         if (!d) return false
-        const y = d.getFullYear()
-        const m = String(d.getMonth() + 1).padStart(2, '0')
-        const day = String(d.getDate()).padStart(2, '0')
+        const k = toLocalKey(d)
 
-        if (mode === 'month' && month) {
-            return `${y}-${m}` === month
-        }
-        if (mode === 'date' && date) {
-            return `${y}-${m}-${day}` === date
+        if (mode === 'year' && year) return k.y === String(year)
+        if (mode === 'month' && month) return k.ym === month
+        if (mode === 'date' && date) return k.ymd === date
+        if (mode === 'range') {
+            if (from && k.ymd < from) return false
+            if (to && k.ymd > to) return false
+            return true
         }
         return true
     })
 }
 
-const exportPeriodSuffix = ({ mode, month, date }) => {
+const exportPeriodSuffix = ({ mode, year, month, date, from, to }) => {
+    if (mode === 'all') return `all_${new Date().toISOString().split('T')[0]}`
+    if (mode === 'year' && year) return String(year)
     if (mode === 'month' && month) return month
     if (mode === 'date' && date) return date
+    if (mode === 'range' && (from || to)) return `${from || 'start'}_to_${to || 'today'}`
     return new Date().toISOString().split('T')[0]
 }
 
@@ -115,7 +146,7 @@ function TabPanel({ children, value, index }) {
     return value === index ? <Box sx={{ py: 3 }}>{children}</Box> : null
 }
 
-function ExportPeriodControls({ filter, onChange }) {
+function ExportPeriodControls({ filter, onChange, years }) {
     return (
         <Stack
             direction={{ xs: 'column', sm: 'row' }}
@@ -131,11 +162,54 @@ function ExportPeriodControls({ filter, onChange }) {
                     value={filter.mode}
                     onChange={(e) => onChange({ ...filter, mode: e.target.value })}
                 >
-                    <MenuItem value="all">All time</MenuItem>
-                    <MenuItem value="month">Specific month</MenuItem>
+                    <MenuItem value="all">All time (whole data)</MenuItem>
+                    <MenuItem value="year">Year</MenuItem>
+                    <MenuItem value="month">Month</MenuItem>
                     <MenuItem value="date">Specific date</MenuItem>
+                    <MenuItem value="range">Custom range</MenuItem>
                 </Select>
             </FormControl>
+
+            {filter.mode === 'year' && (
+                <FormControl size="small" sx={{ minWidth: 120 }}>
+                    <InputLabel id="export-year-label">Year</InputLabel>
+                    <Select
+                        labelId="export-year-label"
+                        label="Year"
+                        value={filter.year}
+                        onChange={(e) => onChange({ ...filter, year: e.target.value })}
+                    >
+                        {years.map((y) => (
+                            <MenuItem key={y} value={y}>{y}</MenuItem>
+                        ))}
+                    </Select>
+                </FormControl>
+            )}
+
+            {filter.mode === 'range' && (
+                <>
+                    <TextField
+                        size="small"
+                        type="date"
+                        label="From"
+                        value={filter.from}
+                        onChange={(e) => onChange({ ...filter, from: e.target.value })}
+                        InputLabelProps={{ shrink: true }}
+                        inputProps={{ max: filter.to || undefined }}
+                        sx={{ minWidth: 160 }}
+                    />
+                    <TextField
+                        size="small"
+                        type="date"
+                        label="To"
+                        value={filter.to}
+                        onChange={(e) => onChange({ ...filter, to: e.target.value })}
+                        InputLabelProps={{ shrink: true }}
+                        inputProps={{ min: filter.from || undefined }}
+                        sx={{ minWidth: 160 }}
+                    />
+                </>
+            )}
 
             {filter.mode === 'month' && (
                 <TextField
@@ -201,18 +275,21 @@ export default function Reports() {
     const [tab, setTab] = useState(0)
     const now = new Date()
     const defaultMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
-    const defaultDate = now.toISOString().split('T')[0]
+    const defaultDate = toLocalKey(now).ymd
     const [exportFilter, setExportFilter] = useState({
         mode: 'all',
+        year: String(now.getFullYear()),
         month: defaultMonth,
         date: defaultDate,
+        from: `${defaultMonth}-01`,
+        to: defaultDate,
     })
 
     const { data: overview, isLoading: overviewLoading } = useQuery('overview', reportsAPI.getOverview)
-    const { data: listingsData } = useQuery(['allListings'], () => listingsAPI.getAll({ limit: 1000 }))
-    const { data: usersData } = useQuery(['allUsers'], () => usersAPI.getAll({ limit: 1000 }))
+    const { data: listingsData, isLoading: listingsLoading } = useQuery(['allListings'], () => fetchAllPages(listingsAPI.getAll, 'listings'))
+    const { data: usersData, isLoading: usersLoading } = useQuery(['allUsers'], () => fetchAllPages(usersAPI.getAll, 'users'))
     const { data: kycData } = useQuery(['allKyc'], () => kycAPI.getPending())
-    const { data: leadsData } = useQuery(['allLeads'], () => leadsAPI.getAll({ limit: 1000 }), {
+    const { data: leadsData, isLoading: leadsLoading } = useQuery(['allLeads'], () => fetchAllPages(leadsAPI.getAll, 'leads'), {
         retry: false,
         onError: () => { }, // Silently fail if leads route not deployed
     })
@@ -238,6 +315,16 @@ export default function Reports() {
         () => filterByExportPeriod(allKyc, exportFilter, 'submittedAt'),
         [allKyc, exportFilter]
     )
+
+    // Years offered in the Year picker: every year that has data, plus the current year
+    const availableYears = useMemo(() => {
+        const set = new Set([String(new Date().getFullYear())])
+        ;[...allListings, ...allUsers, ...allLeads].forEach((item) => {
+            const d = getItemDate(item)
+            if (d) set.add(String(d.getFullYear()))
+        })
+        return [...set].sort((a, b) => b.localeCompare(a))
+    }, [allListings, allUsers, allLeads])
 
     if (overviewLoading) {
         return (
@@ -272,6 +359,20 @@ export default function Reports() {
         if (exportFilter.mode === 'date' && !exportFilter.date) {
             showSnackbar('Please select a date to export', 'warning')
             return false
+        }
+        if (exportFilter.mode === 'year' && !exportFilter.year) {
+            showSnackbar('Please select a year to export', 'warning')
+            return false
+        }
+        if (exportFilter.mode === 'range') {
+            if (!exportFilter.from && !exportFilter.to) {
+                showSnackbar('Please select a From and/or To date', 'warning')
+                return false
+            }
+            if (exportFilter.from && exportFilter.to && exportFilter.from > exportFilter.to) {
+                showSnackbar('"From" date must be before "To" date', 'warning')
+                return false
+            }
         }
         return true
     }
@@ -358,7 +459,9 @@ export default function Reports() {
                         View platform insights and export data
                     </Typography>
                 </Box>
-                <ExportPeriodControls filter={exportFilter} onChange={setExportFilter} />
+                {tab === 0 && (
+                    <ExportPeriodControls filter={exportFilter} onChange={setExportFilter} years={availableYears} />
+                )}
             </Box>
 
             {/* Overview Stats */}
@@ -461,15 +564,19 @@ export default function Reports() {
                 <Paper sx={{ p: 3 }}>
                     <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3, gap: 2, flexWrap: 'wrap' }}>
                         <Typography variant="h6" fontWeight={600}>
-                            Listings Report ({listings.length} total)
+                            Listings Report ({listingsLoading ? 'loading…' : `${listings.length} of ${allListings.length}`})
                         </Typography>
-                        <Button
-                            variant="contained"
-                            startIcon={<Download />}
-                            onClick={handleExportListings}
-                        >
-                            Export to Excel
-                        </Button>
+                        <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ xs: 'stretch', md: 'center' }}>
+                            <ExportPeriodControls filter={exportFilter} onChange={setExportFilter} years={availableYears} />
+                            <Button
+                                variant="contained"
+                                startIcon={listingsLoading ? <CircularProgress size={16} color="inherit" /> : <Download />}
+                                onClick={handleExportListings}
+                                disabled={listingsLoading}
+                            >
+                                Export to Excel
+                            </Button>
+                        </Stack>
                     </Box>
                     <TableContainer sx={{ maxHeight: 400 }}>
                         <Table stickyHeader size="small">
@@ -518,15 +625,19 @@ export default function Reports() {
                 <Paper sx={{ p: 3 }}>
                     <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3, gap: 2, flexWrap: 'wrap' }}>
                         <Typography variant="h6" fontWeight={600}>
-                            Users Report ({users.length} total)
+                            Users Report ({usersLoading ? 'loading…' : `${users.length} of ${allUsers.length}`})
                         </Typography>
-                        <Button
-                            variant="contained"
-                            startIcon={<Download />}
-                            onClick={handleExportUsers}
-                        >
-                            Export to Excel
-                        </Button>
+                        <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ xs: 'stretch', md: 'center' }}>
+                            <ExportPeriodControls filter={exportFilter} onChange={setExportFilter} years={availableYears} />
+                            <Button
+                                variant="contained"
+                                startIcon={usersLoading ? <CircularProgress size={16} color="inherit" /> : <Download />}
+                                onClick={handleExportUsers}
+                                disabled={usersLoading}
+                            >
+                                Export to Excel
+                            </Button>
+                        </Stack>
                     </Box>
                     <TableContainer sx={{ maxHeight: 400 }}>
                         <Table stickyHeader size="small">
@@ -558,6 +669,11 @@ export default function Reports() {
                             </TableBody>
                         </Table>
                     </TableContainer>
+                    {users.length > 50 && (
+                        <Typography variant="caption" color="textSecondary" sx={{ mt: 2, display: 'block' }}>
+                            Showing 50 of {users.length} users. Export to see all.
+                        </Typography>
+                    )}
                 </Paper>
             </TabPanel>
 
@@ -566,16 +682,19 @@ export default function Reports() {
                 <Paper sx={{ p: 3 }}>
                     <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3, gap: 2, flexWrap: 'wrap' }}>
                         <Typography variant="h6" fontWeight={600}>
-                            Leads Report ({leads.length} total)
+                            Leads Report ({leadsLoading ? 'loading…' : `${leads.length} of ${allLeads.length}`})
                         </Typography>
-                        <Button
-                            variant="contained"
-                            startIcon={<Download />}
-                            onClick={handleExportLeads}
-                            disabled={!allLeads.length}
-                        >
-                            Export to Excel
-                        </Button>
+                        <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ xs: 'stretch', md: 'center' }}>
+                            <ExportPeriodControls filter={exportFilter} onChange={setExportFilter} years={availableYears} />
+                            <Button
+                                variant="contained"
+                                startIcon={leadsLoading ? <CircularProgress size={16} color="inherit" /> : <Download />}
+                                onClick={handleExportLeads}
+                                disabled={leadsLoading || !allLeads.length}
+                            >
+                                Export to Excel
+                            </Button>
+                        </Stack>
                     </Box>
                     {leads.length > 0 ? (
                         <TableContainer sx={{ maxHeight: 400 }}>
@@ -620,11 +739,18 @@ export default function Reports() {
                     ) : (
                         <Box sx={{ py: 4, textAlign: 'center' }}>
                             <Typography color="textSecondary">
-                                {allLeads.length
+                                {leadsLoading
+                                    ? 'Loading leads…'
+                                    : allLeads.length
                                     ? 'No leads found for the selected period.'
                                     : 'No leads data available. Deploy backend with leads routes to enable this feature.'}
                             </Typography>
                         </Box>
+                    )}
+                    {leads.length > 50 && (
+                        <Typography variant="caption" color="textSecondary" sx={{ mt: 2, display: 'block' }}>
+                            Showing 50 of {leads.length} leads. Export to see all.
+                        </Typography>
                     )}
                 </Paper>
             </TabPanel>
@@ -636,6 +762,8 @@ export default function Reports() {
                         <Typography variant="h6" fontWeight={600}>
                             KYC Report ({kyc.length} pending)
                         </Typography>
+                        <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ xs: 'stretch', md: 'center' }}>
+                        <ExportPeriodControls filter={exportFilter} onChange={setExportFilter} years={availableYears} />
                         <Button
                             variant="contained"
                             startIcon={<Download />}
@@ -644,6 +772,7 @@ export default function Reports() {
                         >
                             Export to Excel
                         </Button>
+                        </Stack>
                     </Box>
                     {kyc.length > 0 ? (
                         <TableContainer sx={{ maxHeight: 400 }}>
