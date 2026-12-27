@@ -49,7 +49,7 @@ import { useUIStore } from '../store'
 import LeadRemarkDialog from './leads/LeadRemarkDialog'
 import LeadResponseChip from './leads/LeadResponseChip'
 import LeadResponseHistory from './leads/LeadResponseHistory'
-import { RESPONSE_STATUSES } from './leads/responseStatus'
+import { PARTY_RESPONSES, RESPONSE_PARTIES } from './leads/responseStatus'
 
 const LEAD_STATUS = {
     NEW: 'new',
@@ -92,7 +92,8 @@ export default function Leads() {
     const [page, setPage] = useState(0)
     const [pageSize, setPageSize] = useState(10)
     const [statusFilter, setStatusFilter] = useState('')
-    const [responseFilter, setResponseFilter] = useState('')
+    const [buyerResponseFilter, setBuyerResponseFilter] = useState('')
+    const [sellerResponseFilter, setSellerResponseFilter] = useState('')
     const [search, setSearch] = useState('')
     const [selectedLead, setSelectedLead] = useState(null)
     const [detailDialogOpen, setDetailDialogOpen] = useState(false)
@@ -104,10 +105,11 @@ export default function Leads() {
     const [remarkLead, setRemarkLead] = useState(null)
 
     const { data, isLoading } = useQuery(
-        ['leads', page + 1, pageSize, statusFilter, responseFilter, search],
+        ['leads', page + 1, pageSize, statusFilter, buyerResponseFilter, sellerResponseFilter, search],
         () => leadsAPI.getAll({
             status: statusFilter || undefined,
-            responseStatus: responseFilter || undefined,
+            buyerResponse: buyerResponseFilter || undefined,
+            sellerResponse: sellerResponseFilter || undefined,
             search: search.trim() || undefined,
             page: page + 1,
             limit: pageSize,
@@ -329,13 +331,13 @@ export default function Leads() {
                 />
             ),
         },
-        {
-            field: 'responseStatus',
-            headerName: 'Response',
-            width: 200,
+        ...Object.entries(RESPONSE_PARTIES).map(([party, { field, label }]) => ({
+            field,
+            headerName: `${label} response`,
+            width: 170,
             sortable: false,
-            renderCell: (params) => <LeadResponseChip lead={params.row} />,
-        },
+            renderCell: (params) => <LeadResponseChip lead={params.row} party={party} />,
+        })),
         {
             field: 'remark',
             headerName: 'Remark',
@@ -491,18 +493,23 @@ export default function Leads() {
                             <MenuItem value={LEAD_STATUS.CLOSED}>Closed</MenuItem>
                         </Select>
                     </FormControl>
-                    <FormControl size="small" sx={{ minWidth: 200 }}>
-                        <InputLabel>Response Filter</InputLabel>
-                        <Select
-                            value={responseFilter}
-                            label="Response Filter"
-                            onChange={(e) => { setResponseFilter(e.target.value); setPage(0); }}
-                        >
-                            <MenuItem value="">All</MenuItem>
-                            {RESPONSE_STATUSES.map((r) => <MenuItem key={r.value} value={r.value}>{r.label}</MenuItem>)}
-                            <MenuItem value="none">Not marked</MenuItem>
-                        </Select>
-                    </FormControl>
+                    {[
+                        ['Buyer Response', buyerResponseFilter, setBuyerResponseFilter],
+                        ['Seller Response', sellerResponseFilter, setSellerResponseFilter],
+                    ].map(([label, value, setValue]) => (
+                        <FormControl key={label} size="small" sx={{ minWidth: 170 }}>
+                            <InputLabel>{label}</InputLabel>
+                            <Select
+                                value={value}
+                                label={label}
+                                onChange={(e) => { setValue(e.target.value); setPage(0); }}
+                            >
+                                <MenuItem value="">All</MenuItem>
+                                {PARTY_RESPONSES.map((r) => <MenuItem key={r.value} value={r.value}>{r.label}</MenuItem>)}
+                                <MenuItem value="none">Not marked</MenuItem>
+                            </Select>
+                        </FormControl>
+                    ))}
                 </Box>
             </Box>
 
@@ -759,14 +766,21 @@ export default function Leads() {
                             )}
 
                             <Divider sx={{ my: 2 }} />
-                            <Typography variant="caption" color="textSecondary" fontWeight={600} display="block" sx={{ mb: 0.5 }}>
-                                Response status
-                            </Typography>
-                            <LeadResponseChip
-                                lead={selectedLead}
-                                onChanged={(responseStatus) => setSelectedLead((prev) => (prev ? { ...prev, responseStatus } : prev))}
-                            />
-                            <LeadResponseHistory leadId={selectedLead._id} />
+                            <Grid container spacing={2}>
+                                {Object.entries(RESPONSE_PARTIES).map(([party, { label }]) => (
+                                    <Grid item xs={12} sm={6} key={party}>
+                                        <Typography variant="caption" color="textSecondary" fontWeight={600} display="block" sx={{ mb: 0.5 }}>
+                                            {label} response
+                                        </Typography>
+                                        <LeadResponseChip
+                                            lead={selectedLead}
+                                            party={party}
+                                            onChanged={(field, mark) => setSelectedLead((prev) => (prev ? { ...prev, [field]: mark } : prev))}
+                                        />
+                                        <LeadResponseHistory leadId={selectedLead._id} party={party} />
+                                    </Grid>
+                                ))}
+                            </Grid>
 
                             <Divider sx={{ my: 2 }} />
                             <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

@@ -80,7 +80,7 @@ export const leadsAPI = {
     getDetail: (id) => apiClient.get(`/admin/leads/${id}`),
     updateStatus: (id, data) => apiClient.put(`/admin/leads/${id}/status`, data),
     updateRemark: (id, remark) => apiClient.put(`/admin/leads/${id}/remark`, { remark }),
-    updateResponseStatus: (id, responseStatus) => apiClient.put(`/admin/leads/${id}/response-status`, { responseStatus }),
+    updateResponseStatus: (id, party, value) => apiClient.put(`/admin/leads/${id}/response-status`, { party, value }),
 }
 
 // Notifications

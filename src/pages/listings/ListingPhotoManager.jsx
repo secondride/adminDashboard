@@ -4,11 +4,13 @@ import { Box, Button, Chip, CircularProgress, IconButton, Tooltip, Typography, D
 import { Delete, Star, StarBorder, CloudUpload } from '@mui/icons-material'
 import { listingsAPI } from '../../api/endpoints'
 import { useUIStore } from '../../store'
+import PhotoZoomViewer from './PhotoZoomViewer'
 
 export default function ListingPhotoManager({ listing, onChanged }) {
     const { showSnackbar } = useUIStore()
     const fileRef = useRef(null)
     const [busy, setBusy] = useState(false)
+    const [zoomIndex, setZoomIndex] = useState(null)
     const images = (listing.media?.images || []).map((i) => i.url || i)
     const primary = listing.media?.primaryImage
 
@@ -60,9 +62,17 @@ export default function ListingPhotoManager({ listing, onChanged }) {
             <Divider sx={{ my: 1 }} />
             {images.length === 0 && <Typography color="textSecondary">No photos</Typography>}
             <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
-                {images.map((url) => (
+                {images.map((url, i) => (
                     <Box key={url} sx={{ width: 120 }}>
-                        <Box component="img" src={url} alt="" sx={{ width: 120, height: 90, objectFit: 'cover', borderRadius: 1, border: url === primary ? '2px solid #1976d2' : '1px solid #e0e0e0' }} />
+                        <Tooltip title="Click to zoom">
+                            <Box
+                                component="img"
+                                src={url}
+                                alt=""
+                                onClick={() => setZoomIndex(i)}
+                                sx={{ width: 120, height: 90, objectFit: 'cover', borderRadius: 1, cursor: 'zoom-in', border: url === primary ? '2px solid #1976d2' : '1px solid #e0e0e0', transition: 'transform 0.15s', '&:hover': { transform: 'scale(1.04)' } }}
+                            />
+                        </Tooltip>
                         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                             {url === primary ? (
                                 <Chip label="Primary" size="small" color="primary" />
@@ -91,6 +101,7 @@ export default function ListingPhotoManager({ listing, onChanged }) {
                     </Box>
                 ))}
             </Box>
+            <PhotoZoomViewer images={images} index={zoomIndex} onClose={() => setZoomIndex(null)} onIndexChange={setZoomIndex} />
         </>
     )
 }

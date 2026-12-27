@@ -5,23 +5,25 @@ import { ArrowDropDown, Check } from '@mui/icons-material'
 import { leadsAPI } from '../../api/endpoints'
 import { useUIStore } from '../../store'
 import { formatDateTime } from '../../utils/helpers'
-import { RESPONSE_STATUSES, responseStatusMeta } from './responseStatus'
+import { PARTY_RESPONSES, RESPONSE_PARTIES, partyResponseMeta } from './responseStatus'
 
-// Chip showing the current mark; click to pick another value or clear it.
-export default function LeadResponseChip({ lead, onChanged }) {
+// Chip showing one party's (buyer / seller) current mark; click to pick another value or clear it.
+export default function LeadResponseChip({ lead, party, onChanged }) {
     const queryClient = useQueryClient()
     const { showSnackbar } = useUIStore()
     const [anchor, setAnchor] = useState(null)
 
-    const current = lead.responseStatus?.value || null
-    const meta = responseStatusMeta(current)
+    const { field, label } = RESPONSE_PARTIES[party]
+    const mark = lead[field]
+    const current = mark?.value || null
+    const meta = partyResponseMeta(current)
 
-    const mutation = useMutation((value) => leadsAPI.updateResponseStatus(lead._id, value), {
+    const mutation = useMutation((value) => leadsAPI.updateResponseStatus(lead._id, party, value), {
         onSuccess: (res) => {
-            showSnackbar('Response status saved', 'success')
+            showSnackbar(`${label} response saved`, 'success')
             queryClient.invalidateQueries('leads')
             queryClient.invalidateQueries(['lead-detail', lead._id])
-            onChanged?.(res.data.responseStatus)
+            onChanged?.(field, res.data[field])
         },
         onError: (e) => showSnackbar(e?.message || 'Could not save response status', 'error'),
     })
@@ -31,10 +33,10 @@ export default function LeadResponseChip({ lead, onChanged }) {
         if (value !== current) mutation.mutate(value)
     }
 
-    const who = lead.responseStatus?.updatedBy
-    const tip = meta && lead.responseStatus?.updatedAt
-        ? `Set by ${who?.profile?.name || who?.email || 'admin'} on ${formatDateTime(lead.responseStatus.updatedAt)}`
-        : 'Click to mark who is responding'
+    const who = mark?.updatedBy
+    const tip = meta && mark?.updatedAt
+        ? `Set by ${who?.profile?.name || who?.email || 'admin'} on ${formatDateTime(mark.updatedAt)}`
+        : `Click to mark whether the ${label.toLowerCase()} is responding`
 
     return (
         <>
@@ -53,7 +55,7 @@ export default function LeadResponseChip({ lead, onChanged }) {
                 />
             </Tooltip>
             <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)}>
-                {RESPONSE_STATUSES.map((s) => (
+                {PARTY_RESPONSES.map((s) => (
                     <MenuItem key={s.value} selected={s.value === current} onClick={() => pick(s.value)}>
                         <ListItemText>{s.label}</ListItemText>
                         {s.value === current && <Check fontSize="small" sx={{ ml: 2 }} />}
